@@ -11,6 +11,7 @@ import '../widgets/security_users_dialog.dart';
 import '../widgets/tender_form_sheet.dart';
 import 'calendar_screen.dart';
 import 'dashboard_screen.dart';
+import 'home_overview_screen.dart';
 import 'profile_login_screen.dart';
 import 'tenders_screen.dart';
 
@@ -75,7 +76,7 @@ class _HomeShellState extends State<HomeShell> {
               Navigator.of(context).pop();
               widget.controller.clearPendingPopupAlert();
               widget.controller.selectTender(alert.tenderId);
-              setState(() => _tabIndex = 1);
+              setState(() => _tabIndex = 2);
             },
             onSnoozeOneHour: () {
               Navigator.of(context).pop();
@@ -131,7 +132,7 @@ class _HomeShellState extends State<HomeShell> {
 
   void _openTenderInRegistry(TenderItem item) {
     widget.controller.selectTender(item.id);
-    setState(() => _tabIndex = 1);
+    setState(() => _tabIndex = 2);
   }
 
   @override
@@ -154,15 +155,23 @@ class _HomeShellState extends State<HomeShell> {
         }
 
         final pages = [
-          DashboardScreen(
+          HomeOverviewScreen(
             key: const ValueKey('home'),
             controller: c,
             onAddTender: () => _openTenderForm(),
             onCreateProfile: c.canManageUsers
                 ? () => CreateProfileDialog.show(context, c)
                 : null,
+            onOpenDashboard: () => setState(() => _tabIndex = 1),
+            onOpenAllList: () => setState(() => _tabIndex = 2),
+            onOpenCalendar: () => setState(() => _tabIndex = 3),
+          ),
+          DashboardScreen(
+            key: const ValueKey('dashboard'),
+            controller: c,
+            onAddTender: () => _openTenderForm(),
             onOpenTender: _openTenderInRegistry,
-            onViewAllTenders: () => setState(() => _tabIndex = 1),
+            onViewAllTenders: () => setState(() => _tabIndex = 2),
           ),
           TendersScreen(
             key: const ValueKey('all_list'),
@@ -345,6 +354,11 @@ class _HomeShellState extends State<HomeShell> {
                         label: Text('Home'),
                       ),
                       NavigationRailDestination(
+                        icon: Icon(Icons.dashboard_outlined),
+                        selectedIcon: Icon(Icons.dashboard_rounded),
+                        label: Text('Dashboard'),
+                      ),
+                      NavigationRailDestination(
                         icon: Icon(Icons.list_alt_outlined),
                         selectedIcon: Icon(Icons.list_alt_rounded),
                         label: Text('Reminder ALL list'),
@@ -395,6 +409,14 @@ class _HomeShellState extends State<HomeShell> {
                         color: MeridianColors.navyDeep,
                       ),
                       label: 'Home',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.dashboard_outlined),
+                      selectedIcon: Icon(
+                        Icons.dashboard_rounded,
+                        color: MeridianColors.navyDeep,
+                      ),
+                      label: 'Dashboard',
                     ),
                     NavigationDestination(
                       icon: Icon(Icons.list_alt_outlined),

@@ -7,10 +7,11 @@ import '../theme/meridian_theme.dart';
 import '../widgets/blueprint_graphics.dart';
 import '../widgets/tender_card.dart';
 
+/// Dedicated Dashboard section holding all KPI metrics, Urgent Spotlight,
+/// and Upcoming Pop-up Schedule.
 class DashboardScreen extends StatelessWidget {
   final AppController controller;
   final VoidCallback onAddTender;
-  final VoidCallback? onCreateProfile;
   final void Function(TenderItem item) onOpenTender;
   final VoidCallback onViewAllTenders;
 
@@ -18,7 +19,6 @@ class DashboardScreen extends StatelessWidget {
     super.key,
     required this.controller,
     required this.onAddTender,
-    this.onCreateProfile,
     required this.onOpenTender,
     required this.onViewAllTenders,
   });
@@ -33,44 +33,6 @@ class DashboardScreen extends StatelessWidget {
     final upcomingAlerts = controller.upcomingNotifications.take(6).toList();
     final urgentList = [...overdue, ...today, ...tomorrow];
 
-    if (controller.visibleItems.isEmpty) {
-      return ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          AnimatedReveal(
-            child: _ExecutiveBanner(
-              controller: controller,
-              onAddTender: onAddTender,
-              onCreateProfile: onCreateProfile,
-            ),
-          ),
-          const SizedBox(height: 20),
-          DraftingEmptyState(
-            title: 'Your Meridian Reminder Desk is Ready',
-            subtitle:
-                'Add corporate, civil consultancy, bill payment, site visit, audit, or tender reminders with custom alert schedules and automatic priority levels.',
-            action: Wrap(
-              spacing: 12,
-              runSpacing: 10,
-              alignment: WrapAlignment.center,
-              children: [
-                ElevatedButton.icon(
-                  onPressed: onAddTender,
-                  icon: const Icon(Icons.add_rounded),
-                  label: const Text('ADD NEW REMINDER'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: controller.loadSampleConstructionTenders,
-                  icon: const Icon(Icons.auto_awesome_outlined),
-                  label: const Text('Load Sample Data'),
-                ),
-              ],
-            ),
-          ),
-        ],
-      );
-    }
-
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 900;
@@ -79,13 +41,38 @@ class DashboardScreen extends StatelessWidget {
           children: [
             AnimatedReveal(
               index: 0,
-              child: _ExecutiveBanner(
-                controller: controller,
-                onAddTender: onAddTender,
-                onCreateProfile: onCreateProfile,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'MERIDIAN CONSTRUCTIONS • ANALYTICS & ALERTS',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.0,
+                            color: MeridianColors.brass,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Dashboard',
+                          style: Theme.of(context).textTheme.headlineMedium,
+                        ),
+                      ],
+                    ),
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: onAddTender,
+                    icon: const Icon(Icons.add_rounded, size: 19),
+                    label: const Text('ADD NEW REMINDER'),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             GridView.count(
               crossAxisCount: isWide ? 4 : 2,
               shrinkWrap: true,
@@ -135,7 +122,18 @@ class DashboardScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 22),
-            if (isWide)
+            if (controller.visibleItems.isEmpty)
+              DraftingEmptyState(
+                title: 'No Reminders Scheduled Yet',
+                subtitle:
+                    'Add a reminder to populate Urgent Spotlight and Upcoming Pop-up Schedule.',
+                action: ElevatedButton.icon(
+                  onPressed: onAddTender,
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text('ADD NEW REMINDER'),
+                ),
+              )
+            else if (isWide)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -182,190 +180,6 @@ class DashboardScreen extends StatelessWidget {
           ],
         );
       },
-    );
-  }
-}
-
-class _ExecutiveBanner extends StatelessWidget {
-  final AppController controller;
-  final VoidCallback onAddTender;
-  final VoidCallback? onCreateProfile;
-
-  const _ExecutiveBanner({
-    required this.controller,
-    required this.onAddTender,
-    this.onCreateProfile,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final tomorrowCount = controller.dueTomorrowItems.length;
-    final todayCount = controller.dueTodayItems.length;
-    final summaryText = (tomorrowCount + todayCount) > 0
-        ? '$todayCount due today • $tomorrowCount due tomorrow. Scheduled pop-up reminders are armed.'
-        : 'All corporate, civil consultancy, bill, audit, and tender reminders are ready.';
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [
-            MeridianColors.cardWhite,
-            MeridianColors.panelTint,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: MeridianColors.brassBorder),
-        boxShadow: [
-          BoxShadow(
-            color: MeridianColors.navyDeep.withOpacity(0.05),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final narrow = constraints.maxWidth < 600;
-          final titleCol = Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'MERIDIAN CONSTRUCTIONS • CORPORATE & CONSULTANCY DESK',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.05,
-                  color: MeridianColors.brass,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                DateFormat('EEEE, dd MMMM yyyy').format(DateTime.now()),
-                style: Theme.of(context).textTheme.headlineMedium,
-              ),
-              const SizedBox(height: 5),
-              Text(
-                summaryText,
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-            ],
-          );
-
-          final actions = Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            children: [
-              if (controller.canManageUsers && onCreateProfile != null)
-                _InteractiveCreateProfileButton(onTap: onCreateProfile!),
-              OutlinedButton.icon(
-                onPressed: controller.sendTestNotification,
-                icon: const Icon(Icons.notifications_active_outlined, size: 17),
-                label: const Text('Test Pop-up'),
-              ),
-              ElevatedButton.icon(
-                onPressed: onAddTender,
-                icon: const Icon(Icons.add_rounded, size: 19),
-                label: const Text('ADD NEW REMINDER'),
-              ),
-            ],
-          );
-
-          if (narrow) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                titleCol,
-                const SizedBox(height: 14),
-                actions,
-              ],
-            );
-          }
-
-          return Row(
-            children: [
-              Expanded(child: titleCol),
-              const SizedBox(width: 16),
-              actions,
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _InteractiveCreateProfileButton extends StatefulWidget {
-  final VoidCallback onTap;
-  const _InteractiveCreateProfileButton({required this.onTap});
-
-  @override
-  State<_InteractiveCreateProfileButton> createState() =>
-      _InteractiveCreateProfileButtonState();
-}
-
-class _InteractiveCreateProfileButtonState
-    extends State<_InteractiveCreateProfileButton> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 170),
-        curve: Curves.easeOutCubic,
-        transform: Matrix4.translationValues(0, _hovered ? -1.5 : 0, 0),
-        decoration: BoxDecoration(
-          color: _hovered ? MeridianColors.brass : MeridianColors.brassSoftBg,
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(
-            color: _hovered ? MeridianColors.brass : MeridianColors.brassBorder,
-          ),
-          boxShadow: _hovered
-              ? [
-                  BoxShadow(
-                    color: MeridianColors.brass.withOpacity(0.25),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ]
-              : const [],
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: widget.onTap,
-            borderRadius: BorderRadius.circular(11),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.person_add_alt_1_rounded,
-                    size: 18,
-                    color: _hovered ? Colors.white : MeridianColors.brass,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Create Profile',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color:
-                          _hovered ? Colors.white : MeridianColors.inkPrimary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

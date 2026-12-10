@@ -539,22 +539,22 @@ void main() {
       await tester.pumpWidget(MeridianReminderApp(controller: controller));
       await tester.pumpAndSettle();
 
-      // 3 navigation tabs only (Home, Reminder ALL list, Calendar)
+      // 4 navigation tabs (Home, Dashboard, Reminder ALL list, Calendar) and no Load Sample Data button
       expect(find.text('Home'), findsOneWidget);
-      expect(find.text('Reminder ALL list'), findsOneWidget);
-      expect(find.text('Calendar'), findsOneWidget);
+      expect(find.text('Dashboard'), findsWidgets);
+      expect(find.text('Reminder ALL list'), findsWidgets);
+      expect(find.text('Calendar'), findsWidgets);
+      expect(find.text('Load Sample Data'), findsNothing);
       expect(find.text('Alerts'), findsNothing);
       expect(find.text('Cloud & App'), findsNothing);
 
-      // Load sample data
-      await tester.ensureVisible(find.text('Load Sample Data'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Load Sample Data'));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)),
-      );
+      // Add sample reminders via controller and open Dashboard tab
+      await tester.runAsync(() => controller.loadSampleConstructionTenders());
+      await tester.tap(find.text('Dashboard').first);
       await tester.pumpAndSettle();
 
+      expect(find.text('ACTIVE REMINDERS'), findsOneWidget);
+      expect(find.text('UPCOMING POP-UP SCHEDULE'), findsOneWidget);
       expect(
         find.text('NH-44 Four-Lane Widening & Culvert Package IV'),
         findsWidgets,
@@ -628,7 +628,7 @@ void main() {
       await tester.pumpWidget(MeridianReminderApp(controller: controller));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Reminder ALL list'));
+      await tester.tap(find.text('Reminder ALL list').last);
       await tester.pumpAndSettle();
       expect(
         find.text('Vendor & Subcontractor Milestone Payment Release'),
