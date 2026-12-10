@@ -1,0 +1,402 @@
+import 'package:flutter/material.dart';
+
+import '../models/tender_item.dart';
+import '../state/app_controller.dart';
+import '../theme/meridian_theme.dart';
+import '../widgets/alert_popup_dialog.dart';
+import '../widgets/blueprint_graphics.dart';
+import '../widgets/security_users_dialog.dart';
+import '../widgets/tender_form_sheet.dart';
+import 'calendar_screen.dart';
+import 'dashboard_screen.dart';
+import 'profile_login_screen.dart';
+import 'tenders_screen.dart';
+
+class HomeShell extends StatefulWidget {
+  final AppController controller;
+  const HomeShell({super.key, required this.controller});
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  int _tabIndex = 0;
+  String? _shownAlertId;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+    widget.controller.trayService.onNewTenderRequested = () {
+      if (mounted) _openTenderForm();
+    };
+    widget.controller.trayService.onTestNotificationRequested = () {
+      widget.controller.sendTestNotification();
+    };
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    final alert = widget.controller.pendingPopupAlert;
+    if (alert != null &&
+        _shownAlertId !=
+            '${alert.tenderId}_${alert.triggeredAt.toIso8601String()}') {
+      _shownAlertId =
+          '${alert.tenderId}_${alert.triggeredAt.toIso8601String()}';
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        showDialog<void>(
+          context: context,
+          builder: (_) => AlertPopupDialog(
+            event: alert,
+            onViewTender: () {
+              Navigator.of(context).pop();
+              widget.controller.clearPendingPopupAlert();
+              widget.controller.selectTender(alert.tenderId);
+              setState(() => _tabIndex = 1);
+            },
+            onSnoozeOneHour: () {
+              Navigator.of(context).pop();
+              widget.controller.clearPendingPopupAlert();
+              widget.controller.snoozeAlert(
+                tenderId: alert.tenderId,
+                delay: const Duration(hours: 1),
+              );
+            },
+            onSnoozeTomorrow: () {
+              Navigator.of(context).pop();
+              widget.controller.clearPendingPopupAlert();
+              widget.controller.snoozeAlert(
+                tenderId: alert.tenderId,
+                delay: const Duration(days: 1),
+                tomorrowMorning: true,
+              );
+            },
+            onDismiss: () {
+              Navigator.of(context).pop();
+              widget.controller.clearPendingPopupAlert();
+            },
+          ),
+        );
+      });
+    }
+  }
+
+  Future<void> _openTenderForm([TenderItem? existing]) async {
+    final cfg = widget.controller.syncConfig;
+    final saved = await TenderFormSheet.show(
+      context,
+      existing: existing,
+      defaultNotifyHour: cfg.defaultNotifyHour,
+      defaultNotifyMinute: cfg.defaultNotifyMinute,
+      onPreviewTune: widget.controller.previewTune,
+    );
+    if (saved != null) {
+      await widget.controller.saveTender(saved);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              existing == null
+                  ? 'Saved "${saved.title}" with ${saved.reminders.length} scheduled alert(s).'
+                  : 'Updated "${saved.title}".',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  void _openTenderInRegistry(TenderItem item) {
+    widget.controller.selectTender(item.id);
+    setState(() => _tabIndex = 1);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) {
+        final c = widget.controller;
+        if (c.isLoading) {
+          return const Scaffold(
+            backgroundColor: MeridianColors.paperCanvas,
+            body: Center(
+              child: CircularProgressIndicator(color: MeridianColors.navyDeep),
+            ),
+          );
+        }
+
+        if (!c.isAuthenticated) {
+          return ProfileLoginScreen(controller: c);
+        }
+
+        final pages = [
+          DashboardScreen(
+            key: const ValueKey('home'),
+            controller: c,
+            onAddTender: () => _openTenderForm(),
+            onOpenTender: _openTenderInRegistry,
+            onViewAllTenders: () => setState(() => _tabIndex = 1),
+          ),
+          TendersScreen(
+            key: const ValueKey('all_list'),
+            controller: c,
+            onAddTender: () => _openTenderForm(),
+            onEditTender: _openTenderForm,
+          ),
+          CalendarScreen(
+            key: const ValueKey('calendar'),
+            controller: c,
+            onOpenTender: _openTenderInRegistry,
+          ),
+        ];
+
+        final isWide = MediaQuery.of(context).size.width >= 840;
+
+        return Scaffold(
+          backgroundColor: MeridianColors.paperCanvas,
+          appBar: PreferredSize(
+            preferredSize: const Size.fromHeight(64),
+            child: Container(
+              height: 64,
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              decoration: const BoxDecoration(
+                color: MeridianColors.cardWhite,
+                border: Border(
+                  bottom: BorderSide(color: MeridianColors.borderSubtle),
+                ),
+              ),
+              child: SafeArea(
+                bottom: false,
+                child: Row(
+                  children: [
+                    const MeridianLogoMark(size: 36),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Meridian Constructions',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: MeridianColors.inkPrimary,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                          Text(
+                            'MERIDIAN CONSTRUCTIONS REMINDER APP',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.0,
+                              color: MeridianColors.brass,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    InkWell(
+                      onTap: () => SecurityUsersDialog.show(context, c),
+                      borderRadius: BorderRadius.circular(20),
+                      child: Container(
+                        constraints: BoxConstraints(
+                          maxWidth: isWide ? 280 : 120,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: MeridianColors.panelTint,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: MeridianColors.borderSubtle),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              c.currentRole.icon,
+                              size: 16,
+                              color: c.currentRole.color,
+                            ),
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                isWide
+                                    ? '${c.currentUser!.name} • ${c.currentRole.label}'
+                                    : c.currentUser!.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: MeridianColors.inkPrimary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(
+                              Icons.security_rounded,
+                              size: 14,
+                              color: MeridianColors.emeraldOk,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      tooltip: 'Lock / Switch User',
+                      onPressed: c.lockSession,
+                      icon: const Icon(
+                        Icons.lock_outline_rounded,
+                        color: MeridianColors.inkSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          body: BlueprintBackdrop(
+            child: Row(
+              children: [
+                if (isWide)
+                  NavigationRail(
+                    backgroundColor: MeridianColors.cardWhite,
+                    selectedIndex: _tabIndex,
+                    onDestinationSelected: (i) => setState(() => _tabIndex = i),
+                    extended: MediaQuery.of(context).size.width >= 1120,
+                    indicatorColor: MeridianColors.brassSoftBg,
+                    selectedIconTheme: const IconThemeData(
+                      color: MeridianColors.navyDeep,
+                    ),
+                    unselectedIconTheme: const IconThemeData(
+                      color: MeridianColors.inkMuted,
+                    ),
+                    selectedLabelTextStyle: const TextStyle(
+                      color: MeridianColors.navyDeep,
+                      fontWeight: FontWeight.w800,
+                    ),
+                    unselectedLabelTextStyle: const TextStyle(
+                      color: MeridianColors.inkSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    leading: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 14,
+                        horizontal: 8,
+                      ),
+                      child: FloatingActionButton.extended(
+                        heroTag: 'rail_fab',
+                        backgroundColor: MeridianColors.navyDeep,
+                        foregroundColor: Colors.white,
+                        onPressed: () => _openTenderForm(),
+                        icon: const Icon(Icons.add_rounded),
+                        label: MediaQuery.of(context).size.width >= 1120
+                            ? const Text(
+                                'ADD NEW REMINDER',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12.5,
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                        isExtended: MediaQuery.of(context).size.width >= 1120,
+                      ),
+                    ),
+                    destinations: const [
+                      NavigationRailDestination(
+                        icon: Icon(Icons.home_outlined),
+                        selectedIcon: Icon(Icons.home_rounded),
+                        label: Text('Home'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.list_alt_outlined),
+                        selectedIcon: Icon(Icons.list_alt_rounded),
+                        label: Text('Reminder ALL list'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.calendar_month_outlined),
+                        selectedIcon: Icon(Icons.calendar_month_rounded),
+                        label: Text('Calendar'),
+                      ),
+                    ],
+                  ),
+                if (isWide)
+                  const VerticalDivider(
+                    width: 1,
+                    color: MeridianColors.borderSubtle,
+                  ),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 240),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    child: pages[_tabIndex],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          floatingActionButton: isWide
+              ? null
+              : FloatingActionButton(
+                  backgroundColor: MeridianColors.navyDeep,
+                  foregroundColor: Colors.white,
+                  onPressed: () => _openTenderForm(),
+                  child: const Icon(Icons.add_rounded, size: 28),
+                ),
+          bottomNavigationBar: isWide
+              ? null
+              : NavigationBar(
+                  backgroundColor: MeridianColors.cardWhite,
+                  indicatorColor: MeridianColors.brassSoftBg,
+                  selectedIndex: _tabIndex,
+                  onDestinationSelected: (i) => setState(() => _tabIndex = i),
+                  destinations: const [
+                    NavigationDestination(
+                      icon: Icon(Icons.home_outlined),
+                      selectedIcon: Icon(
+                        Icons.home_rounded,
+                        color: MeridianColors.navyDeep,
+                      ),
+                      label: 'Home',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.list_alt_outlined),
+                      selectedIcon: Icon(
+                        Icons.list_alt_rounded,
+                        color: MeridianColors.navyDeep,
+                      ),
+                      label: 'Reminder ALL list',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.calendar_month_outlined),
+                      selectedIcon: Icon(
+                        Icons.calendar_month_rounded,
+                        color: MeridianColors.navyDeep,
+                      ),
+                      label: 'Calendar',
+                    ),
+                  ],
+                ),
+        );
+      },
+    );
+  }
+}

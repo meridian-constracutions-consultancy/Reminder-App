@@ -1,0 +1,984 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
+
+import '../models/reminder_rule.dart';
+import '../models/sync_config.dart';
+import '../models/tender_item.dart';
+import '../models/user_profile.dart';
+import '../services/cloud_sync_service.dart';
+import '../services/desktop_tray_service.dart';
+import '../services/local_storage_service.dart';
+import '../services/notification_service.dart';
+import '../services/security_service.dart';
+
+enum TenderListFilter {
+  all('All Active'),
+  urgent('Due <= 3 Days'),
+  tomorrow('Tomorrow'),
+  overdue('Overdue'),
+  completed('Completed');
+
+  final String label;
+  const TenderListFilter(this.label);
+}
+
+class AppController extends ChangeNotifier {
+  final LocalStorageService _storage;
+  final CloudSyncService _cloudSync;
+  final NotificationService _notifications;
+  final DesktopTrayService _tray;
+  final Uuid _uuid = const Uuid();
+  final bool _enablePlatformServices;
+
+  List<TenderItem> _allItems = [];
+  Set<String> _firedRuleKeys = {};
+  SyncConfig _syncConfig = const SyncConfig();
+
+  List<UserProfile> _userProfiles = [];
+  UserProfile? _currentUser;
+  String? _lastUserId;
+  int _failedLoginAttempts = 0;
+  DateTime? _lockoutUntil;
+
+  TenderListFilter _listFilter = TenderListFilter.all;
+  TenderCategory? _categoryFilter;
+  String _searchQuery = '';
+  String? _selectedTenderId;
+
+  bool _isLoading = true;
+  bool _isSyncing = false;
+  String? _syncStatusMessage;
+  bool _lastSyncOk = true;
+
+  Timer? _schedulerTimer;
+  StreamSubscription<TriggeredAlertEvent>? _alertSub;
+  StreamSubscription<String>? _tapSub;
+
+  TriggeredAlertEvent? _pendingPopupAlert;
+
+  AppController({
+    LocalStorageService? storage,
+    CloudSyncService? cloudSync,
+    NotificationService? notifications,
+    DesktopTrayService? tray,
+    bool enablePlatformServices = true,
+  })  : _storage = storage ??
+            LocalStorageService(enableMirrorFile: enablePlatformServices),
+        _cloudSync = cloudSync ?? CloudSyncService(),
+        _notifications = notifications ?? NotificationService(),
+        _tray = tray ?? DesktopTrayService(),
+        _enablePlatformServices = enablePlatformServices;
+
+  bool get isLoading => _isLoading;
+  bool get isSyncing => _isSyncing;
+  String? get syncStatusMessage => _syncStatusMessage;
+  bool get lastSyncOk => _lastSyncOk;
+  SyncConfig get syncConfig => _syncConfig;
+  TenderListFilter get listFilter => _listFilter;
+  TenderCategory? get categoryFilter => _categoryFilter;
+  String get searchQuery => _searchQuery;
+  String? get selectedTenderId => _selectedTenderId;
+  TriggeredAlertEvent? get pendingPopupAlert => _pendingPopupAlert;
+  DesktopTrayService get trayService => _tray;
+
+  // Security & Profile Getters
+  List<UserProfile> get userProfiles => List.unmodifiable(_userProfiles);
+  List<UserProfile> get activeUserProfiles =>
+      _userProfiles.where((u) => u.isActive).toList();
+  UserProfile? get currentUser => _currentUser;
+  String? get lastUserId => _lastUserId;
+  bool get isAuthenticated => _currentUser != null;
+  bool get needsAdminSetup => _userProfiles.isEmpty;
+  UserRole get currentRole => _currentUser?.role ?? UserRole.normalUser;
+  int get failedLoginAttempts => _failedLoginAttempts;
+  DateTime? get lockoutUntil => _lockoutUntil;
+
+  bool get isLoginLockedOut =>
+      _lockoutUntil != null && DateTime.now().isBefore(_lockoutUntil!);
+
+  bool canEditItem(TenderItem item) {
+    final user = _currentUser;
+    if (user == null) return false;
+    return user.canEditItem(item.createdByUserId);
+  }
+
+  bool get canDeleteItem => _currentUser?.role.canDeleteReminder ?? false;
+  bool get canClearAll => _currentUser?.role.canClearAllReminders ?? false;
+  bool get canManageUsers => _currentUser?.role.canManageUsers ?? false;
+  bool get canConfigureSecurity =>
+      _currentUser?.role.canConfigureSecurity ?? false;
+
+  List<TenderItem> get visibleItems => _allItems
+      .where((e) => !e.isDeleted)
+      .toList()
+    ..sort((a, b) => a.dueDateTime.compareTo(b.dueDateTime));
+
+  List<TenderItem> get activeItems =>
+      visibleItems.where((e) => e.status == TenderStatus.active).toList();
+
+  List<TenderItem> get filteredItems {
+    final now = DateTime.now();
+    final q = _searchQuery.trim().toLowerCase();
+
+    return visibleItems.where((item) {
+      if (_categoryFilter != null && item.category != _categoryFilter) {
+        return false;
+      }
+
+      final matchesFilter = switch (_listFilter) {
+        TenderListFilter.all => item.status == TenderStatus.active,
+        TenderListFilter.urgent => item.status == TenderStatus.active &&
+            item.daysRemainingFrom(now) <= 3 &&
+            item.daysRemainingFrom(now) >= 0,
+        TenderListFilter.tomorrow =>
+          item.status == TenderStatus.active && item.isDueTomorrowAt(now),
+        TenderListFilter.overdue =>
+          item.status == TenderStatus.active && item.isOverdueAt(now),
+        TenderListFilter.completed => item.status == TenderStatus.completed,
+      };
+      if (!matchesFilter) return false;
+
+      if (q.isEmpty) return true;
+      return item.title.toLowerCase().contains(q) ||
+          item.referenceNo.toLowerCase().contains(q) ||
+          item.clientName.toLowerCase().contains(q) ||
+          item.location.toLowerCase().contains(q) ||
+          item.displayCategoryLabel.toLowerCase().contains(q);
+    }).toList();
+  }
+
+  TenderItem? get selectedTender {
+    if (_selectedTenderId == null) return null;
+    for (final item in visibleItems) {
+      if (item.id == _selectedTenderId) return item;
+    }
+    return null;
+  }
+
+  List<TenderItem> get dueTomorrowItems {
+    final now = DateTime.now();
+    return activeItems.where((e) => e.isDueTomorrowAt(now)).toList();
+  }
+
+  List<TenderItem> get dueTodayItems {
+    final now = DateTime.now();
+    return activeItems.where((e) => e.isDueTodayAt(now)).toList();
+  }
+
+  List<TenderItem> get overdueItems {
+    final now = DateTime.now();
+    return activeItems.where((e) => e.isOverdueAt(now)).toList();
+  }
+
+  List<TenderItem> get dueWithinSevenDays {
+    final now = DateTime.now();
+    return activeItems.where((e) {
+      final d = e.daysRemainingFrom(now);
+      return d >= 0 && d <= 7;
+    }).toList();
+  }
+
+  List<({TenderItem item, ReminderRule rule, DateTime fireAt})>
+      get upcomingNotifications {
+    final now = DateTime.now();
+    final queue = <({TenderItem item, ReminderRule rule, DateTime fireAt})>[];
+    for (final item in activeItems) {
+      for (final rule in item.reminders) {
+        if (!rule.enabled) continue;
+        final fireAt = rule.scheduledDateTime(item.dueDateTime);
+        if (fireAt.isAfter(now)) {
+          queue.add((item: item, rule: rule, fireAt: fireAt));
+        }
+      }
+    }
+    queue.sort((a, b) => a.fireAt.compareTo(b.fireAt));
+    return queue;
+  }
+
+  Future<void> initialize({bool autoAuthenticateForTest = false}) async {
+    _isLoading = true;
+    notifyListeners();
+
+    _allItems = await _storage.loadTenders();
+    _syncConfig = await _storage.loadSyncConfig();
+    _firedRuleKeys = await _storage.loadFiredRuleKeys();
+    _userProfiles = await _storage.loadUserProfiles();
+    _lastUserId = await _storage.loadLastUserId();
+
+    if (autoAuthenticateForTest) {
+      if (_userProfiles.isEmpty) {
+        final testAdmin = UserProfile.createSecureProfile(
+          id: 'profile_admin',
+          name: 'Meridian Admin',
+          username: 'admin',
+          contact: 'admin@meridian.local',
+          role: UserRole.admin,
+          rawPassword: 'Admin@123',
+          rawPin: '4829',
+          isPrimaryAdmin: true,
+        );
+        _userProfiles = [testAdmin];
+      }
+      _currentUser = _userProfiles.firstWhere(
+        (u) => u.role == UserRole.admin && u.isActive,
+        orElse: () => _userProfiles.first,
+      );
+    }
+
+    _notifications.setAudioEnabled(_enablePlatformServices);
+    if (_enablePlatformServices) {
+      await _notifications.initialize();
+      await _tray.initialize(
+        minimizeToTrayOnClose: _syncConfig.minimizeToTrayOnClose,
+      );
+    }
+
+    _alertSub = _notifications.inAppAlerts.listen(_handleTriggeredAlert);
+    _tapSub = _notifications.tappedTenderIds.listen((tenderId) {
+      selectTender(tenderId);
+    });
+
+    if (_enablePlatformServices) {
+      await _notifications.syncScheduledNotifications(_allItems);
+      await _checkDueReminders();
+
+      _schedulerTimer?.cancel();
+      _schedulerTimer = Timer.periodic(
+        const Duration(seconds: 15),
+        (_) => _checkDueReminders(),
+      );
+    }
+
+    await runLifecycleMaintenance();
+
+    _isLoading = false;
+    if (activeItems.isNotEmpty) {
+      _selectedTenderId = activeItems.first.id;
+    }
+    notifyListeners();
+
+    if (_syncConfig.isConfigured && _syncConfig.autoSync) {
+      unawaited(syncNow());
+    }
+  }
+
+  /// First-time onboarding: registers the primary Admin account when no
+  /// profiles exist yet. Enforces strong password and strong 4-8 digit PIN.
+  Future<({bool ok, String message})> registerInitialAdmin({
+    required String name,
+    required String username,
+    required String contact,
+    required String password,
+    required String confirmPassword,
+    required String pin,
+  }) async {
+    if (_userProfiles.isNotEmpty) {
+      return (ok: false, message: 'Admin profile is already registered.');
+    }
+    final cleanName = SecurityService.sanitizeText(name);
+    if (cleanName.length < 2) {
+      return (ok: false, message: 'Please enter a valid Name.');
+    }
+    final cleanUsername = SecurityService.sanitizeText(username).trim();
+    if (!RegExp(r'^[a-zA-Z0-9._-]{3,32}$').hasMatch(cleanUsername)) {
+      return (
+        ok: false,
+        message: 'Username must be 3-32 characters (letters, numbers, . _ -).',
+      );
+    }
+    final cleanContact = SecurityService.sanitizeText(contact).trim();
+    final isEmail = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(cleanContact);
+    final isMobile = RegExp(r'^\+?\d{10,15}$').hasMatch(cleanContact);
+    if (!isEmail && !isMobile) {
+      return (
+        ok: false,
+        message: 'Enter a valid Mail ID or 10-15 digit Mobile Number.',
+      );
+    }
+    final pwdCheck = SecurityService.validateStrongPassword(password);
+    if (!pwdCheck.valid) {
+      return (ok: false, message: pwdCheck.reason);
+    }
+    if (password != confirmPassword) {
+      return (ok: false, message: 'Password and Confirm Password do not match.');
+    }
+    final pinCheck = SecurityService.validateStrongPin(pin);
+    if (!pinCheck.valid) {
+      return (ok: false, message: pinCheck.reason);
+    }
+
+    final admin = UserProfile.createSecureProfile(
+      id: 'profile_admin',
+      name: cleanName,
+      username: cleanUsername,
+      contact: cleanContact,
+      role: UserRole.admin,
+      rawPassword: password,
+      rawPin: pin.trim(),
+      isPrimaryAdmin: true,
+    );
+
+    _userProfiles = [admin];
+    _currentUser = admin;
+    _lastUserId = admin.id;
+    await _storage.saveUserProfiles(_userProfiles);
+    await _storage.saveLastUserId(admin.id);
+    notifyListeners();
+    return (ok: true, message: 'Admin profile registered. Welcome, ${admin.name}!');
+  }
+
+  /// Authenticates by Username, Mail ID, or Mobile Number using either
+  /// PIN Lock ([usePin] = true) or Password ([usePin] = false).
+  Future<({bool ok, String message})> authenticateWithId({
+    required String identifier,
+    required String secret,
+    bool usePin = true,
+  }) async {
+    if (isLoginLockedOut) {
+      final secs = _lockoutUntil!.difference(DateTime.now()).inSeconds + 1;
+      return (
+        ok: false,
+        message: 'Too many failed attempts. Try again in ${secs}s.',
+      );
+    }
+
+    final idCheck = SecurityService.validateIdentifier(identifier);
+    if (!idCheck.valid) {
+      return (ok: false, message: idCheck.reason);
+    }
+
+    if (usePin && !RegExp(r'^\d{4,8}$').hasMatch(secret.trim())) {
+      return (ok: false, message: 'Enter your 4 to 8 digit PIN lock.');
+    }
+    if (!usePin && secret.isEmpty) {
+      return (ok: false, message: 'Enter your password.');
+    }
+
+    final idx = _userProfiles.indexWhere(
+      (u) => u.isActive && u.matchesIdentifier(identifier),
+    );
+    final profile = idx >= 0 ? _userProfiles[idx] : null;
+    final verified = profile != null &&
+        (usePin ? profile.verifyPin(secret.trim()) : profile.verifyPassword(secret));
+
+    if (!verified) {
+      _failedLoginAttempts++;
+      if (_failedLoginAttempts >= 5) {
+        _lockoutUntil = DateTime.now().add(const Duration(seconds: 30));
+        _failedLoginAttempts = 0;
+        notifyListeners();
+        return (
+          ok: false,
+          message: 'Security Lockout: 5 invalid attempts. Wait 30 seconds.',
+        );
+      }
+      notifyListeners();
+      return (
+        ok: false,
+        message:
+            'Invalid ID or ${usePin ? 'PIN Lock' : 'Password'} (${5 - _failedLoginAttempts} attempt(s) left).',
+      );
+    }
+
+    _failedLoginAttempts = 0;
+    _lockoutUntil = null;
+    _currentUser = profile;
+    _lastUserId = profile.id;
+    await _storage.saveLastUserId(profile.id);
+    notifyListeners();
+    return (ok: true, message: 'Signed in as ${profile.name} (${profile.role.label}).');
+  }
+
+  void lockSession() {
+    _currentUser = null;
+    notifyListeners();
+  }
+
+  Future<({bool ok, String message})> changeOwnPin({
+    required String currentPin,
+    required String newPin,
+  }) async {
+    final user = _currentUser;
+    if (user == null) return (ok: false, message: 'Not signed in.');
+    if (!user.verifyPin(currentPin.trim())) {
+      return (ok: false, message: 'Current PIN is incorrect.');
+    }
+    final pinCheck = SecurityService.validateStrongPin(newPin);
+    if (!pinCheck.valid) {
+      return (ok: false, message: pinCheck.reason);
+    }
+
+    final newSalt = SecurityService.generateSalt();
+    final newHash = SecurityService.hashPasscode(newPin.trim(), newSalt);
+    final updated = user.copyWith(pinSalt: newSalt, pinHash: newHash);
+
+    final idx = _userProfiles.indexWhere((u) => u.id == user.id);
+    if (idx >= 0) {
+      _userProfiles[idx] = updated;
+      _currentUser = updated;
+      await _storage.saveUserProfiles(_userProfiles);
+      notifyListeners();
+    }
+    return (ok: true, message: 'PIN lock updated securely.');
+  }
+
+  Future<({bool ok, String message})> changeOwnPassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final user = _currentUser;
+    if (user == null) return (ok: false, message: 'Not signed in.');
+    if (!user.verifyPassword(currentPassword)) {
+      return (ok: false, message: 'Current password is incorrect.');
+    }
+    final pwdCheck = SecurityService.validateStrongPassword(newPassword);
+    if (!pwdCheck.valid) {
+      return (ok: false, message: pwdCheck.reason);
+    }
+
+    final newSalt = SecurityService.generateSalt();
+    final newHash = SecurityService.hashPasscode(newPassword, newSalt);
+    final updated = user.copyWith(passwordSalt: newSalt, passwordHash: newHash);
+
+    final idx = _userProfiles.indexWhere((u) => u.id == user.id);
+    if (idx >= 0) {
+      _userProfiles[idx] = updated;
+      _currentUser = updated;
+      await _storage.saveUserProfiles(_userProfiles);
+      notifyListeners();
+    }
+    return (ok: true, message: 'Password updated securely.');
+  }
+
+  Future<({bool ok, String message})> createCustomUser({
+    required String name,
+    required String username,
+    required String contact,
+    required UserRole role,
+    required String password,
+    required String pin,
+  }) async {
+    if (!canManageUsers) {
+      return (ok: false, message: 'Permission denied: Admin required.');
+    }
+    final cleanName = SecurityService.sanitizeText(name);
+    if (cleanName.length < 2) {
+      return (ok: false, message: 'Enter a valid user name.');
+    }
+    final cleanUsername = SecurityService.sanitizeText(username).trim();
+    if (!RegExp(r'^[a-zA-Z0-9._-]{3,32}$').hasMatch(cleanUsername)) {
+      return (
+        ok: false,
+        message: 'Username must be 3-32 characters (letters, numbers, . _ -).',
+      );
+    }
+    final cleanContact = SecurityService.sanitizeText(contact).trim();
+    final isEmail = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(cleanContact);
+    final isMobile = RegExp(r'^\+?\d{10,15}$').hasMatch(cleanContact);
+    if (!isEmail && !isMobile) {
+      return (
+        ok: false,
+        message: 'Enter a valid Mail ID or 10-15 digit Mobile Number.',
+      );
+    }
+    if (_userProfiles.any(
+      (u) => u.matchesIdentifier(cleanUsername) || u.matchesIdentifier(cleanContact),
+    )) {
+      return (
+        ok: false,
+        message: 'Username or Mail ID / Mobile Number already exists.',
+      );
+    }
+    final pwdCheck = SecurityService.validateStrongPassword(password);
+    if (!pwdCheck.valid) {
+      return (ok: false, message: pwdCheck.reason);
+    }
+    final pinCheck = SecurityService.validateStrongPin(pin);
+    if (!pinCheck.valid) {
+      return (ok: false, message: pinCheck.reason);
+    }
+
+    final created = UserProfile.createSecureProfile(
+      id: 'user_${_uuid.v4()}',
+      name: cleanName,
+      username: cleanUsername,
+      contact: cleanContact,
+      role: role,
+      rawPassword: password,
+      rawPin: pin.trim(),
+      isPrimaryAdmin: false,
+    );
+    _userProfiles = [..._userProfiles, created];
+    await _storage.saveUserProfiles(_userProfiles);
+    notifyListeners();
+    return (ok: true, message: 'Created ${created.name} (${role.label}).');
+  }
+
+  Future<({bool ok, String message})> renameUser({
+    required String userId,
+    required String newName,
+  }) async {
+    if (!canManageUsers) {
+      return (ok: false, message: 'Permission denied: Admin required.');
+    }
+    final clean = SecurityService.sanitizeText(newName);
+    if (clean.length < 2) {
+      return (ok: false, message: 'Enter a valid name (2+ characters).');
+    }
+    final idx = _userProfiles.indexWhere((u) => u.id == userId);
+    if (idx < 0) return (ok: false, message: 'User not found.');
+    _userProfiles[idx] = _userProfiles[idx].copyWith(name: clean);
+    if (_currentUser?.id == userId) {
+      _currentUser = _userProfiles[idx];
+    }
+    await _storage.saveUserProfiles(_userProfiles);
+    notifyListeners();
+    return (ok: true, message: 'Renamed user to $clean.');
+  }
+
+  Future<({bool ok, String message})> toggleUserActive(String userId) async {
+    if (!canManageUsers) {
+      return (ok: false, message: 'Permission denied: Admin required.');
+    }
+    if (_currentUser?.id == userId) {
+      return (ok: false, message: 'You cannot deactivate your own active session.');
+    }
+    final idx = _userProfiles.indexWhere((u) => u.id == userId);
+    if (idx < 0) return (ok: false, message: 'User not found.');
+    final target = _userProfiles[idx];
+    if (target.isPrimaryAdmin) {
+      return (ok: false, message: 'Primary Admin profile cannot be disabled.');
+    }
+    _userProfiles[idx] = target.copyWith(isActive: !target.isActive);
+    await _storage.saveUserProfiles(_userProfiles);
+    notifyListeners();
+    return (
+      ok: true,
+      message: '${target.name} is now ${_userProfiles[idx].isActive ? 'Active' : 'Disabled'}.',
+    );
+  }
+
+  Future<({bool ok, String message})> resetUserPin({
+    required String userId,
+    required String newPin,
+  }) async {
+    if (!canManageUsers) {
+      return (ok: false, message: 'Permission denied: Admin required.');
+    }
+    final pinCheck = SecurityService.validateStrongPin(newPin);
+    if (!pinCheck.valid) {
+      return (ok: false, message: pinCheck.reason);
+    }
+    final idx = _userProfiles.indexWhere((u) => u.id == userId);
+    if (idx < 0) return (ok: false, message: 'User not found.');
+    final newSalt = SecurityService.generateSalt();
+    final newHash = SecurityService.hashPasscode(newPin.trim(), newSalt);
+    _userProfiles[idx] = _userProfiles[idx].copyWith(
+      pinSalt: newSalt,
+      pinHash: newHash,
+    );
+    if (_currentUser?.id == userId) {
+      _currentUser = _userProfiles[idx];
+    }
+    await _storage.saveUserProfiles(_userProfiles);
+    notifyListeners();
+    return (ok: true, message: 'PIN lock reset for ${_userProfiles[idx].name}.');
+  }
+
+  Future<({bool ok, String message})> deleteCustomUser(String userId) async {
+    if (!canManageUsers) {
+      return (ok: false, message: 'Permission denied: Admin required.');
+    }
+    final idx = _userProfiles.indexWhere((u) => u.id == userId);
+    if (idx < 0) return (ok: false, message: 'User not found.');
+    if (_userProfiles[idx].isPrimaryAdmin) {
+      return (ok: false, message: 'Primary Admin profile cannot be deleted.');
+    }
+    if (_currentUser?.id == userId) {
+      return (ok: false, message: 'Cannot delete currently signed-in user.');
+    }
+    final removedName = _userProfiles[idx].name;
+    _userProfiles.removeAt(idx);
+    await _storage.saveUserProfiles(_userProfiles);
+    notifyListeners();
+    return (ok: true, message: 'Removed user $removedName.');
+  }
+
+  Future<void> _checkDueReminders() async {
+    final triggered = await _notifications.evaluateDueReminders(
+      items: _allItems,
+      alreadyFiredKeys: _firedRuleKeys,
+    );
+    if (triggered.isNotEmpty) {
+      await _storage.saveFiredRuleKeys(_firedRuleKeys);
+    }
+    await runLifecycleMaintenance();
+  }
+
+  Future<bool> runLifecycleMaintenance({DateTime? referenceNow}) async {
+    final now = referenceNow ?? DateTime.now();
+    bool changed = false;
+
+    for (int i = 0; i < _allItems.length; i++) {
+      final item = _allItems[i];
+      if (item.isDeleted) continue;
+
+      if (item.category.isAnnualAutoRollover) {
+        if (item.isCompleted || now.isAfter(item.dueDateTime)) {
+          _allItems[i] = item.rollOverToNextYear(referenceNow: now);
+          changed = true;
+        }
+      } else {
+        if (now.isAfter(item.dueDateTime)) {
+          _allItems[i] = item.copyWith(
+            updatedAt: now,
+            deletedAt: now,
+          );
+          if (_selectedTenderId == item.id) {
+            _selectedTenderId = null;
+          }
+          changed = true;
+        }
+      }
+    }
+
+    if (changed) {
+      if (_selectedTenderId == null && activeItems.isNotEmpty) {
+        _selectedTenderId = activeItems.first.id;
+      }
+      await _persistAndReschedule();
+    }
+    return changed;
+  }
+
+  void _handleTriggeredAlert(TriggeredAlertEvent event) {
+    _pendingPopupAlert = event;
+    notifyListeners();
+  }
+
+  void clearPendingPopupAlert() {
+    _pendingPopupAlert = null;
+    notifyListeners();
+  }
+
+  void setListFilter(TenderListFilter filter) {
+    _listFilter = filter;
+    notifyListeners();
+  }
+
+  void setCategoryFilter(TenderCategory? category) {
+    _categoryFilter = category;
+    notifyListeners();
+  }
+
+  void setSearchQuery(String query) {
+    _searchQuery = query;
+    notifyListeners();
+  }
+
+  void selectTender(String? id) {
+    _selectedTenderId = id;
+    notifyListeners();
+  }
+
+  Future<TenderItem> saveTender(TenderItem item) async {
+    final now = DateTime.now();
+    final idx = _allItems.indexWhere((e) => e.id == item.id);
+
+    if (idx >= 0 && !canEditItem(_allItems[idx]) && _currentUser != null) {
+      throw StateError(
+        'Permission denied: Normal User can only edit their own reminders.',
+      );
+    }
+
+    final sanitized = item.copyWith(
+      title: SecurityService.sanitizeText(item.title),
+      referenceNo: SecurityService.sanitizeText(item.referenceNo),
+      clientName: SecurityService.sanitizeText(item.clientName),
+      location: SecurityService.sanitizeText(item.location),
+      customCategoryName: SecurityService.sanitizeText(item.customCategoryName),
+      createdByUserId: item.createdByUserId.isNotEmpty
+          ? item.createdByUserId
+          : (_currentUser?.id ?? 'profile_admin'),
+      createdByName: item.createdByName.isNotEmpty
+          ? item.createdByName
+          : (_currentUser?.name ?? 'Meridian Admin'),
+      updatedAt: now,
+    );
+
+    if (idx >= 0) {
+      _allItems[idx] = sanitized;
+    } else {
+      _allItems.add(sanitized);
+    }
+
+    _selectedTenderId = sanitized.id;
+    await _persistAndReschedule();
+    if (_syncConfig.isConfigured && _syncConfig.autoSync) {
+      unawaited(syncNow());
+    }
+    return sanitized;
+  }
+
+  Future<void> toggleCompleted(TenderItem item) async {
+    if (item.category.isAnnualAutoRollover && !item.isCompleted) {
+      await _saveSystemItem(item.rollOverToNextYear());
+      return;
+    }
+    final nextStatus = item.status == TenderStatus.completed
+        ? TenderStatus.active
+        : TenderStatus.completed;
+    await _saveSystemItem(item.copyWith(status: nextStatus));
+    await runLifecycleMaintenance();
+  }
+
+  Future<void> _saveSystemItem(TenderItem item) async {
+    final idx = _allItems.indexWhere((e) => e.id == item.id);
+    if (idx < 0) return;
+    _allItems[idx] = item.copyWith(updatedAt: DateTime.now());
+    await _persistAndReschedule();
+  }
+
+  Future<bool> deleteTender(String id) async {
+    if (_currentUser != null && !canDeleteItem) return false;
+    final idx = _allItems.indexWhere((e) => e.id == id);
+    if (idx < 0) return false;
+    final now = DateTime.now();
+    _allItems[idx] = _allItems[idx].copyWith(
+      updatedAt: now,
+      deletedAt: now,
+    );
+    if (_selectedTenderId == id) {
+      _selectedTenderId = activeItems.isNotEmpty ? activeItems.first.id : null;
+    }
+    await _persistAndReschedule();
+    if (_syncConfig.isConfigured && _syncConfig.autoSync) {
+      unawaited(syncNow());
+    }
+    return true;
+  }
+
+  Future<bool> clearAllReminders() async {
+    if (_currentUser != null && !canClearAll) return false;
+    final now = DateTime.now();
+    bool changed = false;
+    for (int i = 0; i < _allItems.length; i++) {
+      if (!_allItems[i].isDeleted) {
+        _allItems[i] = _allItems[i].copyWith(
+          updatedAt: now,
+          deletedAt: now,
+        );
+        changed = true;
+      }
+    }
+    _selectedTenderId = null;
+    if (changed) {
+      await _persistAndReschedule();
+      if (_syncConfig.isConfigured && _syncConfig.autoSync) {
+        unawaited(syncNow());
+      }
+    }
+    return true;
+  }
+
+  Future<void> snoozeAlert({
+    required String tenderId,
+    required Duration delay,
+    bool tomorrowMorning = false,
+  }) async {
+    final idx = _allItems.indexWhere((e) => e.id == tenderId && !e.isDeleted);
+    if (idx < 0) return;
+    final item = _allItems[idx];
+
+    final now = DateTime.now();
+    final targetFire = tomorrowMorning
+        ? DateTime(
+            now.year,
+            now.month,
+            now.day + 1,
+            _syncConfig.defaultNotifyHour,
+            _syncConfig.defaultNotifyMinute,
+          )
+        : now.add(delay);
+
+    final diffMinutes = item.dueDateTime.difference(targetFire).inMinutes;
+    final snoozeRule = ReminderRule(
+      id: 'snooze_${_uuid.v4()}',
+      amount: diffMinutes < 0 ? 0 : diffMinutes,
+      unit: ReminderOffsetUnit.minutes,
+      useExactOffsetTime: true,
+      customNote: 'Snoozed reminder',
+    );
+
+    await _saveSystemItem(
+      item.copyWith(reminders: [...item.reminders, snoozeRule]),
+    );
+  }
+
+  Future<void> updateSyncConfig(SyncConfig config) async {
+    _syncConfig = config;
+    _tray.setMinimizeToTray(config.minimizeToTrayOnClose);
+    await _storage.saveSyncConfig(config);
+    notifyListeners();
+  }
+
+  Future<({bool ok, String message})> testCloudConnection(
+    SyncConfig config,
+  ) async {
+    return _cloudSync.testConnection(config);
+  }
+
+  Future<CloudSyncResult> syncNow() async {
+    if (_isSyncing) {
+      return CloudSyncResult(
+        success: false,
+        message: 'Sync already in progress.',
+        mergedItems: _allItems,
+      );
+    }
+
+    _isSyncing = true;
+    _syncStatusMessage = 'Syncing with Meridian cloud...';
+    notifyListeners();
+
+    final result = await _cloudSync.sync(_allItems, _syncConfig);
+    _allItems = result.mergedItems;
+    _lastSyncOk = result.success;
+    _syncStatusMessage = result.message;
+
+    if (result.success) {
+      _syncConfig = _syncConfig.copyWith(lastSyncedAt: DateTime.now());
+      await _storage.saveSyncConfig(_syncConfig);
+      await _persistAndReschedule();
+    }
+
+    _isSyncing = false;
+    notifyListeners();
+    return result;
+  }
+
+  Future<void> sendTestNotification({
+    NotificationTunePreset tunePreset = NotificationTunePreset.meridianBrass,
+    String customTunePath = '',
+    String customTuneBase64 = '',
+  }) async {
+    await _notifications.showTestPopup(
+      tunePreset: tunePreset,
+      customTunePath: customTunePath,
+      customTuneBase64: customTuneBase64,
+    );
+  }
+
+  Future<void> previewTune({
+    required NotificationTunePreset preset,
+    String customTunePath = '',
+    String customTuneBase64 = '',
+  }) async {
+    await _notifications.previewTune(
+      preset: preset,
+      customTunePath: customTunePath,
+      customTuneBase64: customTuneBase64,
+    );
+  }
+
+  String exportBackupJson() => _storage.exportBackupJson(_allItems);
+
+  Future<int> importBackupJson(String jsonText) async {
+    final imported = _storage.parseBackupJson(jsonText);
+    _allItems = CloudSyncService.mergeItems(_allItems, imported);
+    await _persistAndReschedule();
+    return imported.length;
+  }
+
+  Future<void> loadSampleConstructionTenders() async {
+    final now = DateTime.now();
+    final todayEnd = DateTime(now.year, now.month, now.day, 17, 0);
+
+    final due1 = todayEnd.add(const Duration(days: 1));
+    final due2 = todayEnd.add(const Duration(days: 4));
+    final due3 = DateTime(now.year, now.month, now.day + 7, 11, 30);
+    final creatorId = _currentUser?.id ?? 'profile_admin';
+    final creatorName = _currentUser?.name ?? 'Meridian Admin';
+
+    final samples = [
+      TenderItem(
+        id: _uuid.v4(),
+        title: 'NH-44 Four-Lane Widening & Culvert Package IV',
+        referenceNo: 'MC/NHAI/2026-108',
+        clientName: 'National Highways Authority (NHAI)',
+        location: 'Sector 14–22 Corridor',
+        category: TenderCategory.tenderReminder,
+        dueDateTime: due1,
+        beforeWindowLabel: '1 day before',
+        beforeWindowMinutes: const Duration(days: 1).inMinutes,
+        reminders: ReminderRule.generateSchedule(
+          dueDateTime: due1,
+          window: const Duration(days: 1),
+          count: 3,
+        ),
+        createdByUserId: creatorId,
+        createdByName: creatorName,
+        createdAt: now,
+        updatedAt: now,
+      ),
+      TenderItem(
+        id: _uuid.v4(),
+        title: 'Vendor & Subcontractor Milestone Payment Release',
+        location: 'Head Office — Accounts & Billing',
+        category: TenderCategory.paymentReminder,
+        dueDateTime: due2,
+        beforeWindowLabel: '7 days before',
+        beforeWindowMinutes: const Duration(days: 7).inMinutes,
+        reminders: ReminderRule.generateSchedule(
+          dueDateTime: due2,
+          window: const Duration(days: 7),
+          count: 5,
+        ),
+        createdByUserId: creatorId,
+        createdByName: creatorName,
+        createdAt: now,
+        updatedAt: now,
+      ),
+      TenderItem(
+        id: _uuid.v4(),
+        title: 'Structural Drawing Signature — Metro Elevated Depot',
+        location: 'West Zone Consultancy Site',
+        category: TenderCategory.drawingSignature,
+        dueDateTime: due3,
+        beforeWindowLabel: '7 days before',
+        beforeWindowMinutes: const Duration(days: 7).inMinutes,
+        reminders: ReminderRule.generateSchedule(
+          dueDateTime: due3,
+          window: const Duration(days: 7),
+          count: 4,
+        ),
+        createdByUserId: creatorId,
+        createdByName: creatorName,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    ];
+
+    _allItems = CloudSyncService.mergeItems(_allItems, samples);
+    _selectedTenderId = _allItems.first.id;
+    await _persistAndReschedule();
+  }
+
+  Future<void> _persistAndReschedule() async {
+    await _storage.saveTenders(_allItems);
+    await _notifications.syncScheduledNotifications(_allItems);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _schedulerTimer?.cancel();
+    _alertSub?.cancel();
+    _tapSub?.cancel();
+    _notifications.dispose();
+    _tray.dispose();
+    super.dispose();
+  }
+}

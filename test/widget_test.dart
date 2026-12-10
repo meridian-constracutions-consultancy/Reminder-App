@@ -1,0 +1,542 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:meridian_reminder/main.dart';
+import 'package:meridian_reminder/models/reminder_rule.dart';
+import 'package:meridian_reminder/models/tender_item.dart';
+import 'package:meridian_reminder/models/user_profile.dart';
+import 'package:meridian_reminder/services/cloud_sync_service.dart';
+import 'package:meridian_reminder/services/security_service.dart';
+import 'package:meridian_reminder/state/app_controller.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('Multi-slot ReminderRule generation & priority', () {
+    test('generates 10 slots over 7 days with escalating auto-priorities', () {
+      final due = DateTime(2026, 12, 20, 17, 0);
+      final slots = ReminderRule.generateSchedule(
+        dueDateTime: due,
+        window: const Duration(days: 7),
+        count: 10,
+      );
+
+      expect(slots.length, 10);
+      expect(slots.first.scheduledDateTime(due), DateTime(2026, 12, 13, 17, 0));
+      expect(slots.last.scheduledDateTime(due), DateTime(2026, 12, 20, 16, 59));
+      // Early slot is Intermediate, final slot (1 min before) is Extreme High
+      expect(slots.first.priority, NotificationPriority.intermediate);
+      expect(slots.last.priority, NotificationPriority.extremeHigh);
+    });
+
+    test('schedules 1 day before at custom clock time with Tomorrow copy', () {
+      final due = DateTime(2026, 12, 20, 17, 0);
+      const rule = ReminderRule(
+        id: 'r1',
+        amount: 1,
+        unit: ReminderOffsetUnit.days,
+        notifyHour: 8,
+        notifyMinute: 30,
+      );
+
+      final fireAt = rule.scheduledDateTime(due);
+      expect(fireAt, DateTime(2026, 12, 19, 8, 30));
+
+      final copy = rule.buildAlertCopy(
+        tenderTitle: 'NH-44 Highway Package',
+        dueDateTime: due,
+        referenceNo: 'MC/2026/09',
+      );
+      expect(copy.title, 'Tomorrow is the last date: NH-44 Highway Package');
+      expect(copy.body, contains('Tender ID: MC/2026/09'));
+    });
+  });
+
+  group('Category taxonomy & lifecycle automation', () {
+    test('includes 10 categories with Custom Category and annual rollover flags', () {
+      expect(TenderCategory.values.length, 10);
+      expect(TenderCategory.tenderReminder.isTender, isTrue);
+      expect(TenderCategory.paymentReminder.isTender, isFalse);
+      expect(TenderCategory.incomeTax.isAnnualAutoRollover, isTrue);
+      expect(TenderCategory.softwareLicense.isAnnualAutoRollover, isTrue);
+      expect(TenderCategory.paymentReminder.isAnnualAutoRollover, isFalse);
+
+      final custom = TenderItem(
+        id: 'cust-1',
+        title: 'Custom Audit Task',
+        category: TenderCategory.custom,
+        customCategoryName: 'ISO Quality Audit',
+        dueDateTime: DateTime(2026, 12, 25, 10, 0),
+        reminders: const [],
+        createdAt: DateTime(2026, 12, 10),
+        updatedAt: DateTime(2026, 12, 10),
+      );
+      expect(custom.displayCategoryLabel, 'ISO Quality Audit');
+    });
+
+    test('auto-deletes normal reminders after due date and rolls tax/license to next year',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final controller = AppController(enablePlatformServices: false);
+      await controller.initialize();
+
+      final due2026 = DateTime(2026, 12, 12, 17, 0);
+      final slots = ReminderRule.generateSchedule(
+        dueDateTime: due2026,
+        window: const Duration(days: 7),
+        count: 3,
+      );
+
+      // 1. Normal payment reminder
+      await controller.saveTender(
+        TenderItem(
+          id: 'pay-1',
+          title: 'Contractor Bill Payment',
+          category: TenderCategory.paymentReminder,
+          dueDateTime: due2026,
+          reminders: slots,
+          createdAt: DateTime(2026, 12, 1),
+          updatedAt: DateTime(2026, 12, 1),
+        ),
+      );
+
+      // 2. Tax return reminder (should auto-roll to 2027)
+      await controller.saveTender(
+        TenderItem(
+          id: 'tax-1',
+          title: 'Annual Income Tax Return',
+          category: TenderCategory.incomeTax,
+          dueDateTime: due2026,
+          reminders: slots,
+          createdAt: DateTime(2026, 12, 1),
+          updatedAt: DateTime(2026, 12, 1),
+        ),
+      );
+
+      // 3. Software license renewal (should auto-roll to 2027)
+      await controller.saveTender(
+        TenderItem(
+          id: 'lic-1',
+          title: 'AutoCAD License Renewal',
+          category: TenderCategory.softwareLicense,
+          dueDateTime: due2026,
+          reminders: slots,
+          createdAt: DateTime(2026, 12, 1),
+          updatedAt: DateTime(2026, 12, 1),
+        ),
+      );
+
+      // Simulate time passing just after 12-12-2026 17:00
+      final afterDue = DateTime(2026, 12, 12, 17, 5);
+      final changed = await controller.runLifecycleMaintenance(
+        referenceNow: afterDue,
+      );
+
+      expect(changed, isTrue);
+      // Normal payment reminder was auto-deleted
+      expect(
+        controller.visibleItems.any((e) => e.id == 'pay-1'),
+        isFalse,
+      );
+
+      // Tax & Software License rolled forward to 12-12-2027
+      final taxNext = controller.visibleItems.firstWhere((e) => e.id == 'tax-1');
+      final licNext = controller.visibleItems.firstWhere((e) => e.id == 'lic-1');
+      expect(taxNext.dueDateTime, DateTime(2027, 12, 12, 17, 0));
+      expect(licNext.dueDateTime, DateTime(2027, 12, 12, 17, 0));
+      expect(
+        taxNext.reminders.first.scheduledDateTime(taxNext.dueDateTime),
+        DateTime(2027, 12, 5, 17, 0),
+      );
+      expect(taxNext.status, TenderStatus.active);
+
+      // Clear all reminders
+      await controller.clearAllReminders();
+      expect(controller.visibleItems, isEmpty);
+
+      controller.dispose();
+    });
+
+    test('CloudSyncService merge keeps latest updatedAt and tombstones', () {
+      final t0 = DateTime(2026, 12, 10, 9, 0);
+      final t1 = DateTime(2026, 12, 10, 10, 0);
+
+      final localOld = TenderItem(
+        id: 'id-1',
+        title: 'Old Title',
+        dueDateTime: DateTime(2026, 12, 20, 17, 0),
+        reminders: const [],
+        createdAt: t0,
+        updatedAt: t0,
+      );
+      final remoteNew = localOld.copyWith(
+        title: 'Updated Title',
+        updatedAt: t1,
+      );
+      final merged = CloudSyncService.mergeItems([localOld], [remoteNew]);
+      expect(merged.single.title, 'Updated Title');
+    });
+  });
+
+  group('SecurityService & Role-Based Profiles', () {
+    test('validates strong passwords, strong 4-8 digit PINs, URLs, and sanitization', () {
+      // Strong password checks (Abc@123 style)
+      expect(SecurityService.validateStrongPassword('abc@123').valid, isFalse); // no leading capital
+      expect(SecurityService.validateStrongPassword('Abcdefg').valid, isFalse); // no special/number
+      expect(SecurityService.validateStrongPassword('Abc@123').valid, isTrue);
+
+      // Strong PIN checks (blocks 1234, 12345678, 0000, 4321, 1212)
+      expect(SecurityService.validateStrongPin('1234').valid, isFalse);
+      expect(SecurityService.validateStrongPin('12345678').valid, isFalse);
+      expect(SecurityService.validateStrongPin('0000').valid, isFalse);
+      expect(SecurityService.validateStrongPin('87654321').valid, isFalse);
+      expect(SecurityService.validateStrongPin('1212').valid, isFalse);
+      expect(SecurityService.validateStrongPin('123').valid, isFalse); // too short
+      expect(SecurityService.validateStrongPin('4829').valid, isTrue);
+      expect(SecurityService.validateStrongPin('739152').valid, isTrue);
+
+      final salt = SecurityService.generateSalt();
+      final hash = SecurityService.hashPasscode('4829', salt);
+      expect(SecurityService.verifyPasscode('4829', salt, hash), isTrue);
+      expect(SecurityService.verifyPasscode('0000', salt, hash), isFalse);
+
+      expect(SecurityService.validateApiEndpoint('http://api.example.com').isSafe, isFalse);
+      expect(SecurityService.validateApiEndpoint('https://127.0.0.1/v1').isSafe, isFalse);
+      expect(SecurityService.validateApiEndpoint('https://169.254.169.254/meta').isSafe, isFalse);
+      expect(SecurityService.validateApiEndpoint('https://api.example.com?token=123').isSafe, isFalse);
+      expect(SecurityService.validateApiEndpoint('https://xyz.supabase.co').isSafe, isTrue);
+
+      expect(SecurityService.validateWebsiteUrl('javascript:alert(1)').isSafe, isFalse);
+      expect(SecurityService.validateWebsiteUrl('https://xn--pple-43d.com').isSafe, isFalse);
+      expect(SecurityService.validateWebsiteUrl('http://eprocure.gov.in').isSafe, isFalse);
+      expect(SecurityService.validateWebsiteUrl('https://eprocure.gov.in').isSafe, isTrue);
+
+      expect(
+        SecurityService.sanitizeText('Hello <script>alert(1)</script>World'),
+        'Hello World',
+      );
+    });
+
+    test('registers initial Admin, authenticates by Username/Mail/Mobile + PIN/Password, and enforces permissions', () async {
+      SharedPreferences.setMockInitialValues({});
+      final controller = AppController(enablePlatformServices: false);
+      await controller.initialize();
+
+      expect(controller.needsAdminSetup, isTrue);
+      expect(controller.isAuthenticated, isFalse);
+
+      // Weak PIN 1234 rejected during setup
+      final badPin = await controller.registerInitialAdmin(
+        name: 'Rajesh Patel',
+        username: 'rajesh',
+        contact: 'rajesh@meridian.in',
+        password: 'Abc@123',
+        confirmPassword: 'Abc@123',
+        pin: '1234',
+      );
+      expect(badPin.ok, isFalse);
+
+      // Valid Admin registration
+      final setupOk = await controller.registerInitialAdmin(
+        name: 'Rajesh Patel',
+        username: 'rajesh',
+        contact: 'rajesh@meridian.in',
+        password: 'Abc@123',
+        confirmPassword: 'Abc@123',
+        pin: '4829',
+      );
+      expect(setupOk.ok, isTrue);
+      expect(controller.needsAdminSetup, isFalse);
+      expect(controller.isAuthenticated, isTrue);
+
+      // Admin creates an item, a Manager, and a Normal User
+      await controller.saveTender(
+        TenderItem(
+          id: 'admin-item',
+          title: 'Admin Tender',
+          dueDateTime: DateTime(2026, 12, 25, 17, 0),
+          reminders: const [],
+          createdAt: DateTime(2026, 12, 10),
+          updatedAt: DateTime(2026, 12, 10),
+        ),
+      );
+      final mgrRes = await controller.createCustomUser(
+        name: 'Priya Nair',
+        username: 'priya',
+        contact: '9876543210',
+        role: UserRole.manager,
+        password: 'Mgr@456',
+        pin: '6194',
+      );
+      expect(mgrRes.ok, isTrue);
+
+      final userRes = await controller.createCustomUser(
+        name: 'Site Engineer A',
+        username: 'siteeng',
+        contact: 'site@meridian.in',
+        role: UserRole.normalUser,
+        password: 'Usr@789',
+        pin: '7391',
+      );
+      expect(userRes.ok, isTrue);
+
+      // Lock & authenticate Admin via Mail ID + Password
+      controller.lockSession();
+      final adminLoginPwd = await controller.authenticateWithId(
+        identifier: 'rajesh@meridian.in',
+        secret: 'Abc@123',
+        usePin: false,
+      );
+      expect(adminLoginPwd.ok, isTrue);
+
+      // Switch to Manager via Mobile Number + PIN
+      controller.lockSession();
+      final mgrAuth = await controller.authenticateWithId(
+        identifier: '9876543210',
+        secret: '6194',
+        usePin: true,
+      );
+      expect(mgrAuth.ok, isTrue);
+      expect(controller.canDeleteItem, isTrue);
+      expect(controller.canClearAll, isFalse);
+      expect(controller.canManageUsers, isFalse);
+      expect(await controller.clearAllReminders(), isFalse);
+
+      // Switch to Normal User via Username + PIN
+      controller.lockSession();
+      final staffAuth = await controller.authenticateWithId(
+        identifier: 'siteeng',
+        secret: '7391',
+        usePin: true,
+      );
+      expect(staffAuth.ok, isTrue);
+      expect(controller.canDeleteItem, isFalse);
+      expect(
+        controller.canEditItem(
+          controller.visibleItems.firstWhere((e) => e.id == 'admin-item'),
+        ),
+        isFalse,
+      );
+      final ownItem = await controller.saveTender(
+        TenderItem(
+          id: 'staff-item',
+          title: 'Site Visit Note',
+          dueDateTime: DateTime(2026, 12, 26, 10, 0),
+          reminders: const [],
+          createdAt: DateTime(2026, 12, 10),
+          updatedAt: DateTime(2026, 12, 10),
+        ),
+      );
+      expect(controller.canEditItem(ownItem), isTrue);
+      expect(await controller.deleteTender('staff-item'), isFalse);
+
+      // Lockout after 5 failed attempts
+      controller.lockSession();
+      for (int i = 0; i < 5; i++) {
+        await controller.authenticateWithId(
+          identifier: 'rajesh',
+          secret: '9999',
+          usePin: true,
+        );
+      }
+      expect(controller.isLoginLockedOut, isTrue);
+
+      controller.dispose();
+    });
+  });
+
+  group('MeridianReminderApp UI tests', () {
+    testWidgets('first-time Admin setup registers, locks, and unlocks with ID + PIN',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 860);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferences.setMockInitialValues({});
+      final controller = AppController(enablePlatformServices: false);
+      await tester.runAsync(() => controller.initialize());
+
+      await tester.pumpWidget(MeridianReminderApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      // Shows first-time Admin registration (no starter PINs shown)
+      expect(find.text('FIRST-TIME ADMIN PROFILE SETUP'), findsOneWidget);
+      expect(find.textContaining('Starter PINs'), findsNothing);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Enter Name *'),
+        'Meridian Owner',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Enter Username *'),
+        'owner',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Enter Mail ID / Mobile Number *'),
+        'owner@meridian.in',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Password *'),
+        'Abc@123',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Confirm Password *'),
+        'Abc@123',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'PIN Lock (4 to 8 digits) *'),
+        '4829',
+      );
+
+      await tester.ensureVisible(find.text('Create Admin Profile & Unlock'));
+      await tester.tap(find.text('Create Admin Profile & Unlock'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Home'), findsOneWidget);
+      expect(find.text('Meridian Owner • Admin'), findsOneWidget);
+
+      // Lock app and verify Enter ID + Enter PIN Lock screen
+      await tester.tap(find.byIcon(Icons.lock_outline_rounded));
+      await tester.pumpAndSettle();
+
+      expect(find.text('SECURE ACCESS LOGIN'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Enter ID *'),
+        'owner@meridian.in',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Enter PIN Lock *'),
+        '4829',
+      );
+      await tester.tap(find.text('Unlock Meridian Reminder'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Home'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+    });
+
+    testWidgets('desktop Home, ADD NEW REMINDER conditional fields, and Calendar',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferences.setMockInitialValues({});
+      final controller = AppController(enablePlatformServices: false);
+      await tester.runAsync(
+        () => controller.initialize(autoAuthenticateForTest: true),
+      );
+
+      await tester.pumpWidget(MeridianReminderApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      // 3 navigation tabs only (Home, Reminder ALL list, Calendar)
+      expect(find.text('Home'), findsOneWidget);
+      expect(find.text('Reminder ALL list'), findsOneWidget);
+      expect(find.text('Calendar'), findsOneWidget);
+      expect(find.text('Alerts'), findsNothing);
+      expect(find.text('Cloud & App'), findsNothing);
+
+      // Load sample data
+      await tester.ensureVisible(find.text('Load Sample Data'));
+      await tester.tap(find.text('Load Sample Data'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('NH-44 Four-Lane Widening & Culvert Package IV'),
+        findsWidgets,
+      );
+
+      // Open ADD NEW REMINDER form
+      await tester.ensureVisible(find.text('ADD NEW REMINDER').first);
+      await tester.tap(find.text('ADD NEW REMINDER').first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Enter the Reminder Name *'), findsOneWidget);
+      expect(find.text('Enter the location'), findsWidgets);
+      // Tender-only fields visible when Tender category is selected
+      expect(find.text('Enter tender id'), findsWidgets);
+      expect(find.text('Enter the client name'), findsWidgets);
+
+      // Switch category to Custom Category -> tender fields hide, custom category input appears
+      await tester.tap(
+        find.text('Tender & Deadline Related Reminder').last,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Custom Category').last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Write Custom Category Name *'), findsOneWidget);
+      expect(find.text('Enter tender id'), findsNothing);
+      expect(find.text('Enter the client name'), findsNothing);
+
+      // Verify custom notification tune section is present
+      final formScrollable = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        ),
+      );
+      await tester.scrollUntilVisible(
+        find.text('Preview'),
+        250,
+        scrollable: formScrollable,
+      );
+      expect(find.text('4. CUSTOM NOTIFICATION TUNE'), findsOneWidget);
+      expect(find.text('Select Notification Tune'), findsOneWidget);
+      expect(find.text('Preview'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+
+      // Navigate to Calendar and verify even a short 1280x620 window has zero overflow
+      tester.view.physicalSize = const Size(1280, 620);
+      await tester.tap(find.text('Calendar'));
+      await tester.pumpAndSettle();
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+    });
+
+    testWidgets('renders cleanly on mobile viewport without overflow',
+        (tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferences.setMockInitialValues({});
+      final controller = AppController(enablePlatformServices: false);
+      await tester.runAsync(() async {
+        await controller.initialize(autoAuthenticateForTest: true);
+        await controller.loadSampleConstructionTenders();
+      });
+
+      await tester.pumpWidget(MeridianReminderApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Reminder ALL list'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Vendor & Subcontractor Milestone Payment Release'),
+        findsOneWidget,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+    });
+  });
+}
