@@ -51,6 +51,7 @@ class UserProfile {
   final String pinHash;
   final bool isPrimaryAdmin;
   final bool isActive;
+  final bool mustResetCredentials;
   final DateTime createdAt;
 
   const UserProfile({
@@ -65,6 +66,7 @@ class UserProfile {
     required this.pinHash,
     this.isPrimaryAdmin = false,
     this.isActive = true,
+    this.mustResetCredentials = false,
     required this.createdAt,
   });
 
@@ -96,6 +98,7 @@ class UserProfile {
     String? pinSalt,
     String? pinHash,
     bool? isActive,
+    bool? mustResetCredentials,
   }) {
     return UserProfile(
       id: id,
@@ -109,6 +112,7 @@ class UserProfile {
       pinHash: pinHash ?? this.pinHash,
       isPrimaryAdmin: isPrimaryAdmin,
       isActive: isActive ?? this.isActive,
+      mustResetCredentials: mustResetCredentials ?? this.mustResetCredentials,
       createdAt: createdAt,
     );
   }
@@ -125,6 +129,7 @@ class UserProfile {
         'pinHash': pinHash,
         'isPrimaryAdmin': isPrimaryAdmin,
         'isActive': isActive,
+        'mustResetCredentials': mustResetCredentials,
         'createdAt': createdAt.toIso8601String(),
       };
 
@@ -141,6 +146,7 @@ class UserProfile {
       pinHash: json['pinHash'] as String? ?? '',
       isPrimaryAdmin: json['isPrimaryAdmin'] as bool? ?? false,
       isActive: json['isActive'] as bool? ?? true,
+      mustResetCredentials: json['mustResetCredentials'] as bool? ?? false,
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.now(),
     );
@@ -155,6 +161,7 @@ class UserProfile {
     required String rawPassword,
     required String rawPin,
     bool isPrimaryAdmin = false,
+    bool mustResetCredentials = false,
   }) {
     final pwdSalt = SecurityService.generateSalt();
     final pwdHash = SecurityService.hashPasscode(rawPassword, pwdSalt);
@@ -171,6 +178,7 @@ class UserProfile {
       pinSalt: pinSalt,
       pinHash: pinHash,
       isPrimaryAdmin: isPrimaryAdmin,
+      mustResetCredentials: mustResetCredentials,
       createdAt: DateTime.now(),
     );
   }

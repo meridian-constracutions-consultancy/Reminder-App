@@ -452,6 +452,52 @@ class AppController extends ChangeNotifier {
     return (ok: true, message: 'Password updated securely.');
   }
 
+  /// Mandatory first-time login update for Manager / Normal User created by Admin.
+  Future<({bool ok, String message})> completeFirstTimeCredentialSetup({
+    required String newPassword,
+    required String confirmPassword,
+    required String newPin,
+  }) async {
+    final user = _currentUser;
+    if (user == null) return (ok: false, message: 'Not signed in.');
+    final pwdCheck = SecurityService.validateStrongPassword(newPassword);
+    if (!pwdCheck.valid) {
+      return (ok: false, message: pwdCheck.reason);
+    }
+    if (newPassword != confirmPassword) {
+      return (ok: false, message: 'Password and Confirm Password do not match.');
+    }
+    final pinCheck = SecurityService.validateStrongPin(newPin);
+    if (!pinCheck.valid) {
+      return (ok: false, message: pinCheck.reason);
+    }
+
+    final pwdSalt = SecurityService.generateSalt();
+    final pwdHash = SecurityService.hashPasscode(newPassword, pwdSalt);
+    final pinSalt = SecurityService.generateSalt();
+    final pinHash = SecurityService.hashPasscode(newPin.trim(), pinSalt);
+
+    final updated = user.copyWith(
+      passwordSalt: pwdSalt,
+      passwordHash: pwdHash,
+      pinSalt: pinSalt,
+      pinHash: pinHash,
+      mustResetCredentials: false,
+    );
+
+    final idx = _userProfiles.indexWhere((u) => u.id == user.id);
+    if (idx >= 0) {
+      _userProfiles[idx] = updated;
+      _currentUser = updated;
+      await _storage.saveUserProfiles(_userProfiles);
+      notifyListeners();
+    }
+    return (
+      ok: true,
+      message: 'New Password & PIN Lock saved! Welcome, ${updated.name}.',
+    );
+  }
+
   Future<({bool ok, String message})> createCustomUser({
     required String name,
     required String username,
@@ -515,6 +561,7 @@ class AppController extends ChangeNotifier {
       rawPassword: password,
       rawPin: pin.trim(),
       isPrimaryAdmin: false,
+      mustResetCredentials: true,
     );
     _userProfiles = [..._userProfiles, created];
     await _storage.saveUserProfiles(_userProfiles);

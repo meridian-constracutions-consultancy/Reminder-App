@@ -300,7 +300,7 @@ void main() {
       );
       expect(adminLoginPwd.ok, isTrue);
 
-      // Switch to Manager via Mobile Number + PIN
+      // Switch to Manager via Mobile Number + PIN -> verify first-time reset
       controller.lockSession();
       final mgrAuth = await controller.authenticateWithId(
         identifier: '9876543210',
@@ -308,6 +308,22 @@ void main() {
         usePin: true,
       );
       expect(mgrAuth.ok, isTrue);
+      expect(controller.currentUser?.mustResetCredentials, isTrue);
+      final resetRes = await controller.completeFirstTimeCredentialSetup(
+        newPassword: 'NewMgr@987',
+        confirmPassword: 'NewMgr@987',
+        newPin: '8392',
+      );
+      expect(resetRes.ok, isTrue);
+      expect(controller.currentUser?.mustResetCredentials, isFalse);
+
+      controller.lockSession();
+      final reLogin = await controller.authenticateWithId(
+        identifier: '9876543210',
+        secret: '8392',
+        usePin: true,
+      );
+      expect(reLogin.ok, isTrue);
       expect(controller.canDeleteItem, isTrue);
       expect(controller.canClearAll, isFalse);
       expect(controller.canManageUsers, isFalse);
@@ -451,6 +467,57 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Home'), findsOneWidget);
+
+      // Admin creates a Normal User -> Sign Out -> Normal User logs in first time -> pop-up shows
+      final createRes = await controller.createCustomUser(
+        name: 'Amit Site',
+        username: 'amit',
+        contact: '9123456780',
+        role: UserRole.normalUser,
+        password: 'Temp@123',
+        pin: '5839',
+      );
+      expect(createRes.ok, isTrue);
+
+      await tester.tap(find.byIcon(Icons.logout_rounded));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Enter ID *'),
+        'amit',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Enter PIN Lock *'),
+        '5839',
+      );
+      await tester.tap(find.text('Unlock Meridian Reminder'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      // Mandatory first-time credential reset pop-up is displayed
+      expect(find.text('Create New Password & PIN'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Create New Password *'),
+        'Amit@998',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Confirm New Password *'),
+        'Amit@998',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Create New PIN Lock (4 to 8 digits) *'),
+        '6941',
+      );
+      await tester.tap(find.text('Save New Password & PIN'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Create New Password & PIN'), findsNothing);
+      expect(controller.currentUser?.mustResetCredentials, isFalse);
 
       await tester.pumpWidget(const SizedBox.shrink());
       controller.dispose();

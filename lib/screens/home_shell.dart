@@ -6,6 +6,7 @@ import '../theme/meridian_theme.dart';
 import '../widgets/alert_popup_dialog.dart';
 import '../widgets/blueprint_graphics.dart';
 import '../widgets/create_profile_dialog.dart';
+import '../widgets/force_credential_reset_dialog.dart';
 import '../widgets/security_users_dialog.dart';
 import '../widgets/tender_form_sheet.dart';
 import 'calendar_screen.dart';
@@ -24,6 +25,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _tabIndex = 0;
   String? _shownAlertId;
+  bool _showingForceReset = false;
 
   @override
   void initState() {
@@ -44,6 +46,19 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   void _onControllerChanged() {
+    final user = widget.controller.currentUser;
+    if (user != null && user.mustResetCredentials && !_showingForceReset) {
+      _showingForceReset = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) {
+          _showingForceReset = false;
+          return;
+        }
+        await ForceCredentialResetDialog.show(context, widget.controller);
+        _showingForceReset = false;
+      });
+    }
+
     final alert = widget.controller.pendingPopupAlert;
     if (alert != null &&
         _shownAlertId !=
