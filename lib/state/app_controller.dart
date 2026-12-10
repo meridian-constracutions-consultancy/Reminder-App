@@ -463,6 +463,12 @@ class AppController extends ChangeNotifier {
     if (!canManageUsers) {
       return (ok: false, message: 'Permission denied: Admin required.');
     }
+    if (role == UserRole.admin) {
+      return (
+        ok: false,
+        message: 'Only Manager Profile or Normal User Profile can be created.',
+      );
+    }
     final cleanName = SecurityService.sanitizeText(name);
     if (cleanName.length < 2) {
       return (ok: false, message: 'Enter a valid user name.');

@@ -249,6 +249,17 @@ void main() {
       expect(controller.needsAdminSetup, isFalse);
       expect(controller.isAuthenticated, isTrue);
 
+      // Admin cannot create another Admin via createCustomUser
+      final badAdmin = await controller.createCustomUser(
+        name: 'Extra Admin',
+        username: 'extraadmin',
+        contact: 'extra@meridian.in',
+        role: UserRole.admin,
+        password: 'Abc@123',
+        pin: '5839',
+      );
+      expect(badAdmin.ok, isFalse);
+
       // Admin creates an item, a Manager, and a Normal User
       await controller.saveTender(
         TenderItem(
@@ -398,9 +409,30 @@ void main() {
 
       expect(find.text('Home'), findsOneWidget);
       expect(find.text('Meridian Owner • Admin'), findsOneWidget);
+      expect(find.text('Create Profile'), findsOneWidget);
 
-      // Lock app and verify Enter ID + Enter PIN Lock screen
-      await tester.tap(find.byIcon(Icons.lock_outline_rounded));
+      // Open Create Profile from Home right side -> only Manager & Normal User options
+      await tester.tap(find.text('Create Profile'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add Manager Profile or Normal User Profile'), findsOneWidget);
+      await tester.tap(find.text('Manager Profile').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Manager Profile'), findsWidgets);
+      expect(find.text('Normal User Profile'), findsOneWidget);
+      // Close dropdown & dialog
+      await tester.tap(find.text('Manager Profile').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+
+      // Open My Profile dialog -> no ROLE PERMISSIONS, no API & Link Security, Sign Out button shown
+      await tester.tap(find.text('Meridian Owner • Admin'));
+      await tester.pumpAndSettle();
+      expect(find.text('My Profile'), findsOneWidget);
+      expect(find.text('Sign Out'), findsOneWidget);
+      expect(find.text('ROLE PERMISSIONS'), findsNothing);
+      expect(find.text('API & Link Security'), findsNothing);
+      await tester.tap(find.text('Sign Out'));
       await tester.pumpAndSettle();
 
       expect(find.text('SECURE ACCESS LOGIN'), findsOneWidget);
@@ -449,6 +481,7 @@ void main() {
 
       // Load sample data
       await tester.ensureVisible(find.text('Load Sample Data'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Load Sample Data'));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),

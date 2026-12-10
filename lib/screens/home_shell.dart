@@ -5,6 +5,7 @@ import '../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/alert_popup_dialog.dart';
 import '../widgets/blueprint_graphics.dart';
+import '../widgets/create_profile_dialog.dart';
 import '../widgets/security_users_dialog.dart';
 import '../widgets/tender_form_sheet.dart';
 import 'calendar_screen.dart';
@@ -142,6 +143,9 @@ class _HomeShellState extends State<HomeShell> {
             key: const ValueKey('home'),
             controller: c,
             onAddTender: () => _openTenderForm(),
+            onCreateProfile: c.canManageUsers
+                ? () => CreateProfileDialog.show(context, c)
+                : null,
             onOpenTender: _openTenderInRegistry,
             onViewAllTenders: () => setState(() => _tabIndex = 1),
           ),
@@ -260,10 +264,10 @@ class _HomeShellState extends State<HomeShell> {
                     ),
                     const SizedBox(width: 6),
                     IconButton(
-                      tooltip: 'Lock / Switch User',
+                      tooltip: 'Sign Out',
                       onPressed: c.lockSession,
                       icon: const Icon(
-                        Icons.lock_outline_rounded,
+                        Icons.logout_rounded,
                         color: MeridianColors.inkSecondary,
                       ),
                     ),

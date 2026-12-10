@@ -10,6 +10,7 @@ import '../widgets/tender_card.dart';
 class DashboardScreen extends StatelessWidget {
   final AppController controller;
   final VoidCallback onAddTender;
+  final VoidCallback? onCreateProfile;
   final void Function(TenderItem item) onOpenTender;
   final VoidCallback onViewAllTenders;
 
@@ -17,6 +18,7 @@ class DashboardScreen extends StatelessWidget {
     super.key,
     required this.controller,
     required this.onAddTender,
+    this.onCreateProfile,
     required this.onOpenTender,
     required this.onViewAllTenders,
   });
@@ -39,6 +41,7 @@ class DashboardScreen extends StatelessWidget {
             child: _ExecutiveBanner(
               controller: controller,
               onAddTender: onAddTender,
+              onCreateProfile: onCreateProfile,
             ),
           ),
           const SizedBox(height: 20),
@@ -79,6 +82,7 @@ class DashboardScreen extends StatelessWidget {
               child: _ExecutiveBanner(
                 controller: controller,
                 onAddTender: onAddTender,
+                onCreateProfile: onCreateProfile,
               ),
             ),
             const SizedBox(height: 18),
@@ -185,10 +189,12 @@ class DashboardScreen extends StatelessWidget {
 class _ExecutiveBanner extends StatelessWidget {
   final AppController controller;
   final VoidCallback onAddTender;
+  final VoidCallback? onCreateProfile;
 
   const _ExecutiveBanner({
     required this.controller,
     required this.onAddTender,
+    this.onCreateProfile,
   });
 
   @override
@@ -252,6 +258,8 @@ class _ExecutiveBanner extends StatelessWidget {
             spacing: 10,
             runSpacing: 8,
             children: [
+              if (controller.canManageUsers && onCreateProfile != null)
+                _InteractiveCreateProfileButton(onTap: onCreateProfile!),
               OutlinedButton.icon(
                 onPressed: controller.sendTestNotification,
                 icon: const Icon(Icons.notifications_active_outlined, size: 17),
@@ -284,6 +292,79 @@ class _ExecutiveBanner extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _InteractiveCreateProfileButton extends StatefulWidget {
+  final VoidCallback onTap;
+  const _InteractiveCreateProfileButton({required this.onTap});
+
+  @override
+  State<_InteractiveCreateProfileButton> createState() =>
+      _InteractiveCreateProfileButtonState();
+}
+
+class _InteractiveCreateProfileButtonState
+    extends State<_InteractiveCreateProfileButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 170),
+        curve: Curves.easeOutCubic,
+        transform: Matrix4.translationValues(0, _hovered ? -1.5 : 0, 0),
+        decoration: BoxDecoration(
+          color: _hovered ? MeridianColors.brass : MeridianColors.brassSoftBg,
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(
+            color: _hovered ? MeridianColors.brass : MeridianColors.brassBorder,
+          ),
+          boxShadow: _hovered
+              ? [
+                  BoxShadow(
+                    color: MeridianColors.brass.withOpacity(0.25),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : const [],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: widget.onTap,
+            borderRadius: BorderRadius.circular(11),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.person_add_alt_1_rounded,
+                    size: 18,
+                    color: _hovered ? Colors.white : MeridianColors.brass,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Create Profile',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color:
+                          _hovered ? Colors.white : MeridianColors.inkPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
