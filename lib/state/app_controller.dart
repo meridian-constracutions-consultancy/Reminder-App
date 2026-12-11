@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/reminder_rule.dart';
@@ -217,6 +217,21 @@ class AppController extends ChangeNotifier {
     _syncConfig = await _storage.loadSyncConfig();
     _firedRuleKeys = await _storage.loadFiredRuleKeys();
     _userProfiles = await _storage.loadUserProfiles();
+
+    // Auto-connect when the Web frontend is served directly from the Render backend
+    if (kIsWeb &&
+        _enablePlatformServices &&
+        !_syncConfig.isConfigured &&
+        Uri.base.host.isNotEmpty) {
+      final probe = await _cloudSync.probePublicOrigin(Uri.base.origin);
+      if (probe.ok) {
+        _syncConfig = _syncConfig.copyWith(
+          supabaseUrl: Uri.base.origin,
+          allowOpenSameOrigin: !probe.requiresApiKey,
+        );
+        await _storage.saveSyncConfig(_syncConfig);
+      }
+    }
     _lastUserId = await _storage.loadLastUserId();
     final rateState = await _storage.loadLoginRateLimit();
     _failedLoginAttempts = rateState.failedAttempts;
@@ -271,6 +286,12 @@ class AppController extends ChangeNotifier {
     }
 
     await runLifecycleMaintenance();
+
+    if (_syncConfig.isConfigured &&
+        _syncConfig.autoSync &&
+        _userProfiles.isEmpty) {
+      await syncNow();
+    }
 
     _isLoading = false;
     if (activeItems.isNotEmpty) {
@@ -351,6 +372,9 @@ class AppController extends ChangeNotifier {
     );
     _resetIdleLockTimer();
     notifyListeners();
+    if (_syncConfig.isConfigured && _syncConfig.autoSync) {
+      unawaited(syncNow());
+    }
     return (ok: true, message: 'Admin profile registered. Welcome, ${admin.name}!');
   }
 

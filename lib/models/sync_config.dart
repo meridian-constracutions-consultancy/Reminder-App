@@ -12,6 +12,7 @@ class SyncConfig {
   final int defaultNotifyMinute;
   final DateTime? lastSyncedAt;
   final bool minimizeToTrayOnClose;
+  final bool allowOpenSameOrigin;
 
   const SyncConfig({
     this.supabaseUrl = _envBackendUrl,
@@ -22,6 +23,7 @@ class SyncConfig {
     this.defaultNotifyMinute = 0,
     this.lastSyncedAt,
     this.minimizeToTrayOnClose = true,
+    this.allowOpenSameOrigin = false,
   });
 
   String get backendUrl => supabaseUrl.trim();
@@ -29,7 +31,7 @@ class SyncConfig {
 
   bool get isConfigured =>
       supabaseUrl.trim().isNotEmpty &&
-      supabaseAnonKey.trim().isNotEmpty &&
+      (supabaseAnonKey.trim().isNotEmpty || allowOpenSameOrigin) &&
       workspaceId.trim().isNotEmpty;
 
   SyncConfig copyWith({
@@ -41,6 +43,7 @@ class SyncConfig {
     int? defaultNotifyMinute,
     DateTime? lastSyncedAt,
     bool? minimizeToTrayOnClose,
+    bool? allowOpenSameOrigin,
   }) {
     return SyncConfig(
       supabaseUrl: supabaseUrl ?? this.supabaseUrl,
@@ -52,6 +55,7 @@ class SyncConfig {
       lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
       minimizeToTrayOnClose:
           minimizeToTrayOnClose ?? this.minimizeToTrayOnClose,
+      allowOpenSameOrigin: allowOpenSameOrigin ?? this.allowOpenSameOrigin,
     );
   }
 
@@ -64,6 +68,7 @@ class SyncConfig {
         'defaultNotifyMinute': defaultNotifyMinute,
         'lastSyncedAt': lastSyncedAt?.toIso8601String(),
         'minimizeToTrayOnClose': minimizeToTrayOnClose,
+        'allowOpenSameOrigin': allowOpenSameOrigin,
       };
 
   factory SyncConfig.fromJson(Map<String, dynamic> json) {
@@ -79,6 +84,7 @@ class SyncConfig {
           ? DateTime.tryParse(json['lastSyncedAt'] as String)
           : null,
       minimizeToTrayOnClose: json['minimizeToTrayOnClose'] as bool? ?? true,
+      allowOpenSameOrigin: json['allowOpenSameOrigin'] as bool? ?? false,
     );
   }
 }

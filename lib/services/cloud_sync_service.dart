@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/sync_config.dart';
@@ -53,11 +54,47 @@ class CloudSyncService {
   Map<String, String> _headers(SyncConfig config) {
     final token = config.apiKey;
     return {
-      'x-api-key': token,
-      'apikey': token,
-      'Authorization': 'Bearer $token',
+      if (token.isNotEmpty) 'x-api-key': token,
+      if (token.isNotEmpty) 'apikey': token,
+      if (token.isNotEmpty) 'Authorization': 'Bearer $token',
       'Content-Type': 'application/json',
     };
+  }
+
+  UrlSecurityResult _validateEndpoint(String rawUrl) {
+    final normalized = normalizeEndpointUrl(rawUrl);
+    if (kIsWeb &&
+        Uri.base.hasScheme &&
+        Uri.base.host.isNotEmpty &&
+        normalized == normalizeEndpointUrl(Uri.base.origin)) {
+      return UrlSecurityResult(
+        isSafe: true,
+        statusLabel: 'Same-Origin Hosted Backend',
+        reason: 'Connected to same-origin Meridian Render web server.',
+        normalizedUri: Uri.tryParse(normalized),
+      );
+    }
+    return SecurityService.validateApiEndpoint(normalized);
+  }
+
+  /// Checks whether the web origin serving this app also exposes `/api/config/public`.
+  Future<({bool ok, bool requiresApiKey})> probePublicOrigin(String origin) async {
+    try {
+      final normalized = normalizeEndpointUrl(origin);
+      final res = await _client
+          .get(Uri.parse('$normalized/api/config/public'))
+          .timeout(const Duration(seconds: 5));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map<String, dynamic> && decoded['ok'] == true) {
+          return (
+            ok: true,
+            requiresApiKey: decoded['requiresApiKey'] as bool? ?? true,
+          );
+        }
+      }
+    } catch (_) {}
+    return (ok: false, requiresApiKey: true);
   }
 
   Map<String, dynamic> _tursoArg(Object? value) {
@@ -172,7 +209,7 @@ class CloudSyncService {
       );
     }
     final normalized = normalizeEndpointUrl(config.backendUrl);
-    final endpointCheck = SecurityService.validateApiEndpoint(normalized);
+    final endpointCheck = _validateEndpoint(normalized);
     if (!endpointCheck.isSafe) {
       return (ok: false, message: 'API Security Block: ${endpointCheck.reason}');
     }
@@ -279,7 +316,7 @@ class CloudSyncService {
     }
 
     final normalized = normalizeEndpointUrl(config.backendUrl);
-    final endpointCheck = SecurityService.validateApiEndpoint(normalized);
+    final endpointCheck = _validateEndpoint(normalized);
     if (!endpointCheck.isSafe) {
       return CloudSyncResult(
         success: false,
@@ -433,7 +470,7 @@ class CloudSyncService {
       return (ok: false, profiles: localProfiles, message: 'Not configured.');
     }
     final normalized = normalizeEndpointUrl(config.backendUrl);
-    final endpointCheck = SecurityService.validateApiEndpoint(normalized);
+    final endpointCheck = _validateEndpoint(normalized);
     if (!endpointCheck.isSafe) {
       return (
         ok: false,
