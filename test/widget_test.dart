@@ -809,6 +809,45 @@ void main() {
       expect(syncRes.success, isTrue);
       expect(syncRes.pushedCount, 1);
       expect(syncRes.mergedItems.single.id, 't-turso-1');
+
+      // Direct Turso pipeline mode (libsql:// URL -> https://.../v2/pipeline)
+      final directTursoMock = MockClient((req) async {
+        expect(req.url.toString(), 'https://mydb-meridian.turso.io/v2/pipeline');
+        expect(req.headers['Authorization'], 'Bearer turso-jwt-token');
+        final decoded = jsonDecode(req.body) as Map<String, dynamic>;
+        final reqs = decoded['requests'] as List<dynamic>;
+        return http.Response(
+          jsonEncode({
+            'results': [
+              for (int i = 0; i < reqs.length - 1; i++)
+                {
+                  'type': 'ok',
+                  'response': {
+                    'type': 'execute',
+                    'result': {
+                      'cols': [],
+                      'rows': [
+                        [
+                          {'type': 'integer', 'value': '2'}
+                        ]
+                      ],
+                    },
+                  },
+                },
+            ],
+          }),
+          200,
+        );
+      });
+      final directService = CloudSyncService(client: directTursoMock);
+      const directCfg = SyncConfig(
+        supabaseUrl: 'libsql://mydb-meridian.turso.io',
+        supabaseAnonKey: 'turso-jwt-token',
+        workspaceId: 'meridian-constructions',
+      );
+      final directProbe = await directService.testConnection(directCfg);
+      expect(directProbe.ok, isTrue);
+      expect(directProbe.message, contains('Connected directly to Turso DB'));
     });
 
     testWidgets('Cloud Sync dialog opens from Home cleanly', (tester) async {
@@ -831,6 +870,9 @@ void main() {
 
       expect(find.text('Cloud Sync (Render + Turso)'), findsOneWidget);
       expect(find.text('Render Backend URL (HTTPS) *'), findsOneWidget);
+      await tester.tap(find.text('Direct Turso Database (Paste Token)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Turso Database URL (libsql://...) *'), findsOneWidget);
       expect(find.text('Save & Sync Now'), findsOneWidget);
 
       await tester.tap(find.byIcon(Icons.close_rounded));

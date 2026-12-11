@@ -1,7 +1,14 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
 import { createTursoClient, ensureSchema } from './db.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const WEB_PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 
 const PBKDF2_ITERATIONS = 10000;
 
@@ -202,9 +209,17 @@ export function createApp({
     return next();
   };
 
-  // Root & Render health probe
+  const hasWebBundle = fs.existsSync(path.join(WEB_PUBLIC_DIR, 'index.html'));
+  if (hasWebBundle) {
+    app.use(express.static(WEB_PUBLIC_DIR));
+  }
+
+  // Root info / health probe
   app.get('/', async (_req, res) => {
-    res.json({
+    if (hasWebBundle) {
+      return res.sendFile(path.join(WEB_PUBLIC_DIR, 'index.html'));
+    }
+    return res.json({
       ok: true,
       service: 'Meridian Constructions Reminder Backend',
       database: 'Turso (libSQL)',
@@ -702,6 +717,19 @@ export function createApp({
       return res.status(500).json({ error: String(err?.message ?? err) });
     }
   });
+
+  if (hasWebBundle) {
+    app.get('*', (req, res, next) => {
+      if (
+        req.path.startsWith('/api/') ||
+        req.path.startsWith('/rest/') ||
+        req.path === '/health'
+      ) {
+        return next();
+      }
+      return res.sendFile(path.join(WEB_PUBLIC_DIR, 'index.html'));
+    });
+  }
 
   return app;
 }

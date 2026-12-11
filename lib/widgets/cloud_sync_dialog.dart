@@ -1,21 +1,36 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../models/sync_config.dart';
+import '../services/cloud_sync_service.dart';
 import '../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 
-/// Configures and triggers live sync between the Meridian app and the
-/// Render Web Service backed by a Turso (libSQL) database.
+/// Configures and triggers live sync between the Meridian app and either:
+/// 1) A deployed Render Web Service backed by Turso, OR
+/// 2) Direct Turso Database URL (`libsql://...`) + Turso Auth Token.
 class CloudSyncDialog extends StatefulWidget {
   final AppController controller;
+  final bool allowInitialCloudConnect;
 
-  const CloudSyncDialog({super.key, required this.controller});
+  const CloudSyncDialog({
+    super.key,
+    required this.controller,
+    this.allowInitialCloudConnect = false,
+  });
 
-  static Future<void> show(BuildContext context, AppController controller) {
+  static Future<void> show(
+    BuildContext context,
+    AppController controller, {
+    bool allowInitialCloudConnect = false,
+  }) {
     return showDialog<void>(
       context: context,
-      builder: (_) => CloudSyncDialog(controller: controller),
+      builder: (_) => CloudSyncDialog(
+        controller: controller,
+        allowInitialCloudConnect: allowInitialCloudConnect,
+      ),
     );
   }
 
@@ -28,6 +43,7 @@ class _CloudSyncDialogState extends State<CloudSyncDialog> {
   late final TextEditingController _keyCtrl;
   late final TextEditingController _workspaceCtrl;
   late bool _autoSync;
+  late bool _directTursoMode;
   bool _obscureKey = true;
   bool _busy = false;
   bool? _lastOk;
@@ -37,10 +53,19 @@ class _CloudSyncDialogState extends State<CloudSyncDialog> {
   void initState() {
     super.initState();
     final cfg = widget.controller.syncConfig;
-    _urlCtrl = TextEditingController(text: cfg.supabaseUrl);
+    var initialUrl = cfg.supabaseUrl;
+    if (initialUrl.trim().isEmpty &&
+        kIsWeb &&
+        Uri.base.scheme.toLowerCase() == 'https' &&
+        Uri.base.host.isNotEmpty) {
+      initialUrl = Uri.base.origin;
+    }
+
+    _urlCtrl = TextEditingController(text: initialUrl);
     _keyCtrl = TextEditingController(text: cfg.supabaseAnonKey);
     _workspaceCtrl = TextEditingController(text: cfg.workspaceId);
     _autoSync = cfg.autoSync;
+    _directTursoMode = CloudSyncService.isDirectTursoEndpoint(initialUrl);
     _statusMessage = widget.controller.syncStatusMessage;
   }
 
@@ -98,7 +123,8 @@ class _CloudSyncDialogState extends State<CloudSyncDialog> {
     final lastSynced = cfg.lastSyncedAt != null
         ? DateFormat('dd MMM yyyy, hh:mm a').format(cfg.lastSyncedAt!)
         : 'Not synced yet';
-    final isAdmin = widget.controller.canConfigureSecurity;
+    final canEdit = widget.controller.canConfigureSecurity ||
+        widget.allowInitialCloudConnect;
 
     return Dialog(
       backgroundColor: MeridianColors.cardWhite,
@@ -107,7 +133,7 @@ class _CloudSyncDialogState extends State<CloudSyncDialog> {
         side: const BorderSide(color: MeridianColors.borderSubtle),
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 670),
+        constraints: const BoxConstraints(maxWidth: 580, maxHeight: 700),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -149,7 +175,7 @@ class _CloudSyncDialogState extends State<CloudSyncDialog> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Stores reminders & employee profiles in your Turso database via Render.',
+                          'Paste either your Render Web Service URL + API Key OR your Direct Turso URL + Auth Token.',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
@@ -192,8 +218,10 @@ class _CloudSyncDialogState extends State<CloudSyncDialog> {
                               children: [
                                 Text(
                                   cfg.isConfigured
-                                      ? 'Render + Turso Sync Configured'
-                                      : 'Local Offline Mode (Not connected to Render yet)',
+                                      ? (_directTursoMode
+                                          ? 'Direct Turso Database Configured'
+                                          : 'Render + Turso Sync Configured')
+                                      : 'Local Offline Mode (Enter credentials below)',
                                   style: const TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w700,
@@ -209,25 +237,60 @@ class _CloudSyncDialogState extends State<CloudSyncDialog> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('Render Web Service'),
+                          selected: !_directTursoMode,
+                          onSelected: canEdit && !_busy
+                              ? (_) => setState(() => _directTursoMode = false)
+                              : null,
+                        ),
+                        ChoiceChip(
+                          label: const Text('Direct Turso Database (Paste Token)'),
+                          selected: _directTursoMode,
+                          onSelected: canEdit && !_busy
+                              ? (_) => setState(() => _directTursoMode = true)
+                              : null,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
                     TextField(
                       controller: _urlCtrl,
-                      enabled: isAdmin && !_busy,
-                      decoration: const InputDecoration(
-                        labelText: 'Render Backend URL (HTTPS) *',
-                        hintText:
-                            'https://meridian-reminder-backend.onrender.com',
-                        prefixIcon: Icon(Icons.link_rounded),
+                      enabled: canEdit && !_busy,
+                      onChanged: (v) {
+                        final isTurso =
+                            CloudSyncService.isDirectTursoEndpoint(v);
+                        if (isTurso != _directTursoMode) {
+                          setState(() => _directTursoMode = isTurso);
+                        }
+                      },
+                      decoration: InputDecoration(
+                        labelText: _directTursoMode
+                            ? 'Turso Database URL (libsql://...) *'
+                            : 'Render Backend URL (HTTPS) *',
+                        hintText: _directTursoMode
+                            ? 'libsql://meridian-reminders-org.turso.io'
+                            : 'https://meridian-reminder-backend.onrender.com',
+                        prefixIcon: const Icon(Icons.link_rounded),
                       ),
                     ),
                     const SizedBox(height: 12),
                     TextField(
                       controller: _keyCtrl,
-                      enabled: isAdmin && !_busy,
+                      enabled: canEdit && !_busy,
                       obscureText: _obscureKey,
                       decoration: InputDecoration(
-                        labelText: 'Render MERIDIAN_API_KEY *',
-                        hintText: 'Enter API secret configured on Render',
+                        labelText: _directTursoMode
+                            ? 'Turso Auth Token (TURSO_AUTH_TOKEN) *'
+                            : 'Render MERIDIAN_API_KEY *',
+                        hintText: _directTursoMode
+                            ? 'Paste your Turso Read & Write database token'
+                            : 'Enter API secret configured on Render',
                         prefixIcon: const Icon(Icons.vpn_key_outlined),
                         suffixIcon: IconButton(
                           onPressed: () =>
@@ -243,7 +306,7 @@ class _CloudSyncDialogState extends State<CloudSyncDialog> {
                     const SizedBox(height: 12),
                     TextField(
                       controller: _workspaceCtrl,
-                      enabled: isAdmin && !_busy,
+                      enabled: canEdit && !_busy,
                       decoration: const InputDecoration(
                         labelText: 'Company Workspace ID *',
                         hintText: 'meridian-constructions',
@@ -254,7 +317,7 @@ class _CloudSyncDialogState extends State<CloudSyncDialog> {
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       value: _autoSync,
-                      onChanged: isAdmin && !_busy
+                      onChanged: canEdit && !_busy
                           ? (v) => setState(() => _autoSync = v)
                           : null,
                       title: const Text(

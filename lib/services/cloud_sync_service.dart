@@ -27,12 +27,27 @@ class CloudSyncService {
 
   CloudSyncService({http.Client? client}) : _client = client ?? http.Client();
 
-  String _normalizedUrl(String raw) {
+  /// Normalizes `libsql://...` Turso URLs to `https://...` so both Turso CLI
+  /// strings and Render Web Service URLs pass strict HTTPS validation.
+  static String normalizeEndpointUrl(String raw) {
     var trimmed = raw.trim();
+    if (trimmed.toLowerCase().startsWith('libsql://')) {
+      trimmed = 'https://${trimmed.substring(9)}';
+    }
     while (trimmed.endsWith('/')) {
       trimmed = trimmed.substring(0, trimmed.length - 1);
     }
     return trimmed;
+  }
+
+  /// True when the configured endpoint points directly to a Turso `.turso.io`
+  /// database (`libsql://...` or `https://...turso.io`).
+  static bool isDirectTursoEndpoint(String rawUrl) {
+    final normalized = normalizeEndpointUrl(rawUrl);
+    final uri = Uri.tryParse(normalized);
+    if (uri == null) return false;
+    final host = uri.host.toLowerCase();
+    return host == 'turso.io' || host.endsWith('.turso.io');
   }
 
   Map<String, String> _headers(SyncConfig config) {
@@ -45,22 +60,158 @@ class CloudSyncService {
     };
   }
 
+  Map<String, dynamic> _tursoArg(Object? value) {
+    if (value == null) return const {'type': 'null'};
+    if (value is int) return {'type': 'integer', 'value': value.toString()};
+    return {'type': 'text', 'value': value.toString()};
+  }
+
+  String? _tursoCellText(dynamic cell) {
+    if (cell is Map && cell['type'] != 'null') {
+      return cell['value']?.toString();
+    }
+    return null;
+  }
+
+  Future<List<Map<String, dynamic>>> _executeTursoPipeline(
+    SyncConfig config,
+    List<({String sql, List<Object?> args})> statements,
+  ) async {
+    final base = normalizeEndpointUrl(config.backendUrl);
+    final uri = Uri.parse('$base/v2/pipeline');
+    final requests = <Map<String, dynamic>>[
+      for (final st in statements)
+        {
+          'type': 'execute',
+          'stmt': {
+            'sql': st.sql,
+            'args': st.args.map(_tursoArg).toList(),
+          },
+        },
+      const {'type': 'close'},
+    ];
+
+    final res = await _client
+        .post(
+          uri,
+          headers: {
+            'Authorization': 'Bearer ${config.apiKey}',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({'requests': requests}),
+        )
+        .timeout(const Duration(seconds: 25));
+
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('Turso HTTP ${res.statusCode}: ${res.body}');
+    }
+
+    final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+    final results = (decoded['results'] as List<dynamic>? ?? const []);
+    final output = <Map<String, dynamic>>[];
+
+    for (final entry in results) {
+      if (entry is! Map<String, dynamic>) continue;
+      if (entry['type'] == 'error') {
+        final msg = entry['error']?['message'] ?? 'Turso SQL execution failed.';
+        throw Exception(msg.toString());
+      }
+      final resp = entry['response'];
+      if (resp is Map<String, dynamic> && resp['type'] == 'execute') {
+        output.add((resp['result'] as Map<String, dynamic>?) ?? const {});
+      }
+    }
+    return output;
+  }
+
+  Future<void> _ensureDirectTursoSchema(SyncConfig config) async {
+    await _executeTursoPipeline(config, [
+      (
+        sql: '''
+          CREATE TABLE IF NOT EXISTS meridian_reminders (
+            id TEXT NOT NULL,
+            workspace_id TEXT NOT NULL,
+            payload TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            deleted_at TEXT,
+            PRIMARY KEY (workspace_id, id)
+          )
+        ''',
+        args: const [],
+      ),
+      (
+        sql: '''
+          CREATE TABLE IF NOT EXISTS meridian_profiles (
+            id TEXT NOT NULL,
+            workspace_id TEXT NOT NULL,
+            username TEXT NOT NULL,
+            contact TEXT NOT NULL,
+            role TEXT NOT NULL,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            password_hash TEXT NOT NULL DEFAULT '',
+            password_salt TEXT NOT NULL DEFAULT '',
+            pin_hash TEXT NOT NULL DEFAULT '',
+            pin_salt TEXT NOT NULL DEFAULT '',
+            hash_algorithm TEXT NOT NULL DEFAULT 'pbkdf2_sha256',
+            payload TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            deleted_at TEXT,
+            PRIMARY KEY (workspace_id, id)
+          )
+        ''',
+        args: const [],
+      ),
+    ]);
+  }
+
   Future<({bool ok, String message})> testConnection(SyncConfig config) async {
     if (!config.isConfigured) {
       return (
         ok: false,
-        message: 'Enter Render Backend URL, API Key, and Workspace ID first.'
+        message: 'Enter Render/Turso URL, Token or API Key, and Workspace ID first.'
       );
     }
-    final endpointCheck = SecurityService.validateApiEndpoint(config.backendUrl);
+    final normalized = normalizeEndpointUrl(config.backendUrl);
+    final endpointCheck = SecurityService.validateApiEndpoint(normalized);
     if (!endpointCheck.isSafe) {
       return (ok: false, message: 'API Security Block: ${endpointCheck.reason}');
     }
 
+    if (isDirectTursoEndpoint(normalized)) {
+      try {
+        await _ensureDirectTursoSchema(config);
+        final ws = config.workspaceId.trim();
+        final counts = await _executeTursoPipeline(config, [
+          (
+            sql:
+                'SELECT COUNT(*) FROM meridian_reminders WHERE workspace_id = ? AND deleted_at IS NULL',
+            args: [ws],
+          ),
+          (
+            sql:
+                'SELECT COUNT(*) FROM meridian_profiles WHERE workspace_id = ? AND deleted_at IS NULL',
+            args: [ws],
+          ),
+        ]);
+        final remCount =
+            _tursoCellText((counts.first['rows'] as List?)?.first?.first) ??
+                '0';
+        final profCount =
+            _tursoCellText((counts.last['rows'] as List?)?.first?.first) ?? '0';
+        return (
+          ok: true,
+          message:
+              'Connected directly to Turso DB ($remCount active reminders, $profCount profiles).'
+        );
+      } catch (e) {
+        return (ok: false, message: 'Direct Turso connection failed: $e');
+      }
+    }
+
     try {
-      final base = _normalizedUrl(config.backendUrl);
       final workspace = Uri.encodeQueryComponent(config.workspaceId.trim());
-      final statusUri = Uri.parse('$base/api/sync/status?workspaceId=$workspace');
+      final statusUri =
+          Uri.parse('$normalized/api/sync/status?workspaceId=$workspace');
       final res = await _client
           .get(statusUri, headers: _headers(config))
           .timeout(const Duration(seconds: 20));
@@ -80,7 +231,10 @@ class CloudSyncService {
       }
 
       if (res.statusCode == 401) {
-        return (ok: false, message: 'Unauthorized: Check your Render MERIDIAN_API_KEY.');
+        return (
+          ok: false,
+          message: 'Unauthorized: Check your Render MERIDIAN_API_KEY.'
+        );
       }
       return (
         ok: false,
@@ -119,12 +273,13 @@ class CloudSyncService {
     if (!config.isConfigured) {
       return CloudSyncResult(
         success: false,
-        message: 'Render cloud sync not configured.',
+        message: 'Cloud sync not configured.',
         mergedItems: localItems,
       );
     }
 
-    final endpointCheck = SecurityService.validateApiEndpoint(config.backendUrl);
+    final normalized = normalizeEndpointUrl(config.backendUrl);
+    final endpointCheck = SecurityService.validateApiEndpoint(normalized);
     if (!endpointCheck.isSafe) {
       return CloudSyncResult(
         success: false,
@@ -133,9 +288,12 @@ class CloudSyncService {
       );
     }
 
-    final base = _normalizedUrl(config.backendUrl);
+    if (isDirectTursoEndpoint(normalized)) {
+      return _syncRemindersDirectTurso(localItems, config);
+    }
+
     try {
-      final syncUri = Uri.parse('$base/api/reminders/sync');
+      final syncUri = Uri.parse('$normalized/api/reminders/sync');
       final res = await _client
           .post(
             syncUri,
@@ -186,7 +344,86 @@ class CloudSyncService {
     }
   }
 
-  /// Syncs Admin, Manager, and Employee profiles with Render + Turso.
+  Future<CloudSyncResult> _syncRemindersDirectTurso(
+    List<TenderItem> localItems,
+    SyncConfig config,
+  ) async {
+    try {
+      await _ensureDirectTursoSchema(config);
+      final ws = config.workspaceId.trim();
+      final pullResults = await _executeTursoPipeline(config, [
+        (
+          sql:
+              'SELECT id, payload FROM meridian_reminders WHERE workspace_id = ?',
+          args: [ws],
+        ),
+      ]);
+
+      final rows = (pullResults.first['rows'] as List<dynamic>? ?? const []);
+      final remoteItems = <TenderItem>[];
+      final remoteById = <String, TenderItem>{};
+
+      for (final row in rows.whereType<List<dynamic>>()) {
+        if (row.length < 2) continue;
+        final payloadText = _tursoCellText(row[1]);
+        if (payloadText == null) continue;
+        final decoded = jsonDecode(payloadText);
+        if (decoded is Map<String, dynamic>) {
+          final item = TenderItem.fromJson(decoded);
+          remoteItems.add(item);
+          remoteById[item.id] = item;
+        }
+      }
+
+      final merged = mergeItems(localItems, remoteItems);
+      final toPush = merged.where((item) {
+        final remote = remoteById[item.id];
+        return remote == null || item.updatedAt.isAfter(remote.updatedAt);
+      }).toList();
+
+      if (toPush.isNotEmpty) {
+        final upserts = toPush
+            .map(
+              (item) => (
+                sql: '''
+                  INSERT INTO meridian_reminders (id, workspace_id, payload, updated_at, deleted_at)
+                  VALUES (?, ?, ?, ?, ?)
+                  ON CONFLICT (workspace_id, id) DO UPDATE SET
+                    payload = excluded.payload,
+                    updated_at = excluded.updated_at,
+                    deleted_at = excluded.deleted_at
+                ''',
+                args: <Object?>[
+                  item.id,
+                  ws,
+                  jsonEncode(item.toJson()),
+                  item.updatedAt.toUtc().toIso8601String(),
+                  item.deletedAt?.toUtc().toIso8601String(),
+                ],
+              ),
+            )
+            .toList();
+        await _executeTursoPipeline(config, upserts);
+      }
+
+      return CloudSyncResult(
+        success: true,
+        message:
+            'Synced ${merged.where((e) => !e.isDeleted).length} active reminders directly with Turso (${toPush.length} pushed, ${remoteItems.length} pulled).',
+        mergedItems: merged,
+        pushedCount: toPush.length,
+        pulledCount: remoteItems.length,
+      );
+    } catch (e) {
+      return CloudSyncResult(
+        success: false,
+        message: 'Direct Turso sync error: $e',
+        mergedItems: localItems,
+      );
+    }
+  }
+
+  /// Syncs Admin, Manager, and Employee profiles with Render or Direct Turso DB.
   Future<({bool ok, List<UserProfile> profiles, String message})> syncProfiles({
     required List<UserProfile> localProfiles,
     required SyncConfig config,
@@ -195,7 +432,8 @@ class CloudSyncService {
     if (!config.isConfigured) {
       return (ok: false, profiles: localProfiles, message: 'Not configured.');
     }
-    final endpointCheck = SecurityService.validateApiEndpoint(config.backendUrl);
+    final normalized = normalizeEndpointUrl(config.backendUrl);
+    final endpointCheck = SecurityService.validateApiEndpoint(normalized);
     if (!endpointCheck.isSafe) {
       return (
         ok: false,
@@ -204,11 +442,18 @@ class CloudSyncService {
       );
     }
 
+    if (isDirectTursoEndpoint(normalized)) {
+      return _syncProfilesDirectTurso(
+        localProfiles: localProfiles,
+        config: config,
+        deletedIds: deletedIds,
+      );
+    }
+
     try {
-      final base = _normalizedUrl(config.backendUrl);
       final res = await _client
           .post(
-            Uri.parse('$base/api/profiles/sync'),
+            Uri.parse('$normalized/api/profiles/sync'),
             headers: _headers(config),
             body: jsonEncode({
               'workspaceId': config.workspaceId.trim(),
@@ -245,6 +490,108 @@ class CloudSyncService {
       );
     } catch (e) {
       return (ok: false, profiles: localProfiles, message: 'Profile sync error: $e');
+    }
+  }
+
+  Future<({bool ok, List<UserProfile> profiles, String message})>
+      _syncProfilesDirectTurso({
+    required List<UserProfile> localProfiles,
+    required SyncConfig config,
+    List<String> deletedIds = const [],
+  }) async {
+    try {
+      await _ensureDirectTursoSchema(config);
+      final ws = config.workspaceId.trim();
+      final nowIso = DateTime.now().toUtc().toIso8601String();
+      final statements = <({String sql, List<Object?> args})>[];
+
+      for (final delId in deletedIds) {
+        statements.add((
+          sql: '''
+            UPDATE meridian_profiles
+            SET deleted_at = ?, updated_at = ?, is_active = 0
+            WHERE workspace_id = ? AND id = ?
+          ''',
+          args: [nowIso, nowIso, ws, delId],
+        ));
+      }
+
+      for (final profile in localProfiles) {
+        final algo = SecurityService.isPbkdf2Hash(profile.passwordHash)
+            ? 'pbkdf2_sha256'
+            : 'sha256_legacy';
+        statements.add((
+          sql: '''
+            INSERT INTO meridian_profiles
+              (id, workspace_id, username, contact, role, is_active,
+               password_hash, password_salt, pin_hash, pin_salt, hash_algorithm,
+               payload, updated_at, deleted_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+            ON CONFLICT (workspace_id, id) DO UPDATE SET
+              username = excluded.username,
+              contact = excluded.contact,
+              role = excluded.role,
+              is_active = excluded.is_active,
+              password_hash = excluded.password_hash,
+              password_salt = excluded.password_salt,
+              pin_hash = excluded.pin_hash,
+              pin_salt = excluded.pin_salt,
+              hash_algorithm = excluded.hash_algorithm,
+              payload = excluded.payload,
+              updated_at = excluded.updated_at
+            WHERE meridian_profiles.deleted_at IS NULL
+          ''',
+          args: [
+            profile.id,
+            ws,
+            profile.username,
+            profile.contact,
+            profile.role.name,
+            profile.isActive ? 1 : 0,
+            profile.passwordHash,
+            profile.passwordSalt,
+            profile.pinHash,
+            profile.pinSalt,
+            algo,
+            jsonEncode(profile.toJson()),
+            nowIso,
+          ],
+        ));
+      }
+
+      statements.add((
+        sql:
+            'SELECT payload FROM meridian_profiles WHERE workspace_id = ? AND deleted_at IS NULL',
+        args: [ws],
+      ));
+
+      final results = await _executeTursoPipeline(config, statements);
+      final lastRows =
+          (results.last['rows'] as List<dynamic>? ?? const <dynamic>[]);
+      final synced = <UserProfile>[];
+      for (final row in lastRows.whereType<List<dynamic>>()) {
+        if (row.isEmpty) continue;
+        final text = _tursoCellText(row[0]);
+        if (text == null) continue;
+        final decoded = jsonDecode(text);
+        if (decoded is Map<String, dynamic>) {
+          synced.add(UserProfile.fromJson(decoded));
+        }
+      }
+
+      return (
+        ok: true,
+        profiles: synced.isEmpty && localProfiles.isNotEmpty
+            ? localProfiles
+            : synced,
+        message: 'Synced ${synced.length} profile(s) directly with Turso.',
+      );
+    } catch (e) {
+      return (
+        ok: false,
+        profiles: localProfiles,
+        message: 'Direct Turso profile sync error: $e',
+      );
     }
   }
 }

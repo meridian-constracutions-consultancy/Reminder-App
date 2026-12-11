@@ -238,3 +238,15 @@ test('stores PBKDF2 password/PIN hashes in DB columns and enforces login rate li
     await cleanup();
   }
 });
+
+test('root serves bundled Flutter Web UI when backend/public/index.html is present', async () => {
+  const { baseUrl, cleanup } = await startTestServer();
+  try {
+    const res = await fetch(`${baseUrl}/`);
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.ok(html.includes('flutter_bootstrap.js') || html.includes('Meridian'));
+  } finally {
+    await cleanup();
+  }
+});

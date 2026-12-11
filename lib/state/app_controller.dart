@@ -1088,7 +1088,7 @@ class AppController extends ChangeNotifier {
     final result = await _cloudSync.sync(_allItems, _syncConfig);
     _allItems = result.mergedItems;
 
-    if (result.success && _userProfiles.isNotEmpty) {
+    if (result.success) {
       final profileSync = await _cloudSync.syncProfiles(
         localProfiles: _userProfiles,
         config: _syncConfig,

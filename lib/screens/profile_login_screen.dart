@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/blueprint_graphics.dart';
+import '../widgets/cloud_sync_dialog.dart';
 
 class ProfileLoginScreen extends StatefulWidget {
   final AppController controller;
@@ -303,6 +304,16 @@ class _ProfileLoginScreenState extends State<ProfileLoginScreen> {
           icon: const Icon(Icons.admin_panel_settings_rounded, size: 19),
           label: const Text('Create Admin Profile & Unlock'),
         ),
+        const SizedBox(height: 8),
+        TextButton.icon(
+          onPressed: () => CloudSyncDialog.show(
+            context,
+            widget.controller,
+            allowInitialCloudConnect: true,
+          ),
+          icon: const Icon(Icons.cloud_sync_outlined, size: 17),
+          label: const Text('Already have Turso / Render DB? Connect & Sync'),
+        ),
       ],
     );
   }
@@ -394,6 +405,16 @@ class _ProfileLoginScreenState extends State<ProfileLoginScreen> {
           onPressed: _submitting ? null : _submitLogin,
           icon: const Icon(Icons.login_rounded, size: 19),
           label: const Text('Unlock Meridian Reminder'),
+        ),
+        const SizedBox(height: 8),
+        TextButton.icon(
+          onPressed: () => CloudSyncDialog.show(
+            context,
+            widget.controller,
+            allowInitialCloudConnect: true,
+          ),
+          icon: const Icon(Icons.cloud_sync_outlined, size: 17),
+          label: const Text('Connect / Sync Turso Database'),
         ),
       ],
     );
