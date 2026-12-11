@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
-import { createTursoClient, ensureSchema } from '../src/db.js';
+import { createTursoClient, ensureSchema, loadLocalEnvFile } from '../src/db.js';
 import { createApp, hashPasscodePbkdf2 } from '../src/server.js';
 
 async function startTestServer(apiKey = 'test-meridian-secret') {
@@ -246,7 +249,32 @@ test('root serves bundled Flutter Web UI when backend/public/index.html is prese
     assert.equal(res.status, 200);
     const html = await res.text();
     assert.ok(html.includes('flutter_bootstrap.js') || html.includes('Meridian'));
+
+    const cfgRes = await fetch(`${baseUrl}/api/config/public`);
+    assert.equal(cfgRes.status, 200);
+    const cfgJson = await cfgRes.json();
+    assert.equal(cfgJson.ok, true);
+    assert.equal(cfgJson.requiresApiKey, true);
   } finally {
     await cleanup();
+  }
+});
+
+test('loadLocalEnvFile populates missing env keys without overwriting set values', () => {
+  const tmpFile = path.join(os.tmpdir(), `meridian-env-${Date.now()}.env`);
+  fs.writeFileSync(
+    tmpFile,
+    '# comment\nMERIDIAN_TEST_URL="libsql://sample-db.turso.io"\nMERIDIAN_TEST_EXISTING=from_file\n',
+  );
+  process.env.MERIDIAN_TEST_EXISTING = 'from_render';
+  delete process.env.MERIDIAN_TEST_URL;
+  try {
+    loadLocalEnvFile(tmpFile);
+    assert.equal(process.env.MERIDIAN_TEST_URL, 'libsql://sample-db.turso.io');
+    assert.equal(process.env.MERIDIAN_TEST_EXISTING, 'from_render');
+  } finally {
+    delete process.env.MERIDIAN_TEST_URL;
+    delete process.env.MERIDIAN_TEST_EXISTING;
+    fs.rmSync(tmpFile, { force: true });
   }
 });

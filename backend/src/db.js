@@ -1,4 +1,45 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createClient } from '@libsql/client';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+/**
+ * Loads key=value pairs from local `.env` files (`backend/.env` and repo `.env`)
+ * into `process.env` without overriding environment variables set by Render.
+ */
+export function loadLocalEnvFile(customEnvPath) {
+  const candidates = customEnvPath
+    ? [customEnvPath]
+    : [
+        path.resolve(__dirname, '..', '.env'),
+        path.resolve(__dirname, '..', '..', '.env'),
+      ];
+
+  for (const filePath of candidates) {
+    if (!fs.existsSync(filePath)) continue;
+    const raw = fs.readFileSync(filePath, 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      let value = trimmed.slice(eqIdx + 1).trim();
+      if (
+        (value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'"))
+      ) {
+        value = value.slice(1, -1);
+      }
+      if (!(key in process.env) || process.env[key] === '') {
+        process.env[key] = value;
+      }
+    }
+  }
+}
 
 /**
  * Creates a Turso / libSQL database client from environment variables.
@@ -6,6 +47,7 @@ import { createClient } from '@libsql/client';
  * so local development and automated tests run cleanly offline.
  */
 export function createTursoClient(options = {}) {
+  loadLocalEnvFile();
   const rawUrl = (options.url ?? process.env.TURSO_DATABASE_URL ?? '').trim();
   const authToken = (options.authToken ?? process.env.TURSO_AUTH_TOKEN ?? '').trim();
 

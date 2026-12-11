@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
-import { createTursoClient, ensureSchema } from './db.js';
+import { createTursoClient, ensureSchema, loadLocalEnvFile } from './db.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -246,6 +246,21 @@ export function createApp({
         connected: false,
         error: String(err?.message ?? err),
       });
+    }
+  });
+
+  // Public non-secret health & setup status probe
+  app.get('/api/config/public', async (_req, res) => {
+    try {
+      await db.execute('SELECT 1 AS alive');
+      res.json({
+        ok: true,
+        tursoConfigured: Boolean((process.env.TURSO_DATABASE_URL ?? '').trim()),
+        requiresApiKey: configuredApiKey.length > 0,
+        database: 'turso-libsql',
+      });
+    } catch (err) {
+      res.status(503).json({ ok: false, error: String(err?.message ?? err) });
     }
   });
 
@@ -739,6 +754,7 @@ const isDirectEntry =
   import.meta.url.endsWith(process.argv[1].replaceAll('\\', '/'));
 
 if (isDirectEntry) {
+  loadLocalEnvFile();
   const port = Number(process.env.PORT ?? 10000);
   const db = createTursoClient();
   ensureSchema(db)

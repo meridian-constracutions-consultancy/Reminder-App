@@ -12,7 +12,7 @@ This software bundles **both** the Flutter Web app UI (`backend/public/`) and th
 4. Set these exact service fields (or let `render.yaml` auto-fill them):
    - **Root Directory**: `backend`
    - **Runtime**: `Node`
-   - **Instance Type**: **Free** (`\$0/month`)
+   - **Instance Type**: **Free** ($0/month)
    - **Build Command**: `npm install`
    - **Start Command**: `npm start`
    - **Health Check Path**: `/health`
@@ -21,9 +21,31 @@ This software bundles **both** the Flutter Web app UI (`backend/public/`) and th
    - `TURSO_AUTH_TOKEN` = your Turso Read & Write Auth Token
    - `MERIDIAN_API_KEY` = choose any strong secret password/key (or let Render auto-generate it)
    - `ALLOWED_ORIGINS` = `*`
+   *(Optional on Render **Secret Files**: add `/etc/secrets/.env` or `backend/.env` with those exact 4 lines if you prefer uploading a `.env` file on Render instead of typing each Environment Variable!)*
 6. Click **Create Web Service**.
    - Render serves the **live Web App** directly at `https://YOUR-APP.onrender.com/`
    - And the Turso database health check is at `https://YOUR-APP.onrender.com/health`!
+
+---
+
+## Local `.env` File Setup (`backend/.env`) — Testing Locally with Turso
+
+A git-ignored `backend/.env` file is ready on your PC (`d:\Reminder App\backend\.env`).
+1. Open `d:\Reminder App\backend\.env` and paste your Turso keys:
+   ```env
+   PORT=10000
+   TURSO_DATABASE_URL=libsql://your-db-name.turso.io
+   TURSO_AUTH_TOKEN=paste_your_turso_auth_token_here
+   MERIDIAN_API_KEY=choose_a_secret_key
+   ALLOWED_ORIGINS=*
+   ```
+2. Start the server locally:
+   ```powershell
+   cd "d:\Reminder App\backend"
+   npm start
+   ```
+   The Node server automatically loads `backend/.env` on startup, creates `meridian_reminders` and `meridian_profiles` inside Turso, and serves the app at `http://localhost:10000/`.
+   *(Note: `.gitignore` blocks `backend/.env` so your private Turso token is never pushed to GitHub!)*
 
 ---
 
