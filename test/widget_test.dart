@@ -434,9 +434,15 @@ void main() {
 
       expect(find.text('Home'), findsOneWidget);
       expect(find.text('Meridian Owner • Admin'), findsOneWidget);
+      expect(find.text('Create Profile'), findsNothing);
+      expect(find.text('Add Employee'), findsNothing);
+
+      // Navigate to Employee tab -> Create Profile sits in Employee banner (Add Employee removed)
+      await tester.tap(find.text('Employee'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add Employee'), findsNothing);
       expect(find.text('Create Profile'), findsOneWidget);
 
-      // Open Create Profile from Home right side -> only Manager & Normal User options
       await tester.tap(find.text('Create Profile'));
       await tester.pumpAndSettle();
       expect(find.text('Add Manager Profile or Normal User Profile'), findsOneWidget);
@@ -694,6 +700,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Employee Profiles'), findsOneWidget);
       expect(find.text('Employees (1)'), findsOneWidget);
+      expect(find.text('Add Employee'), findsNothing);
       expect(find.text('Ravi Engineer'), findsOneWidget);
       expect(find.text('ravi'), findsOneWidget);
       expect(find.text('ravi@meridian.in'), findsOneWidget);

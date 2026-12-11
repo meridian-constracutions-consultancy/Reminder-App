@@ -173,9 +173,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             key: const ValueKey('home'),
             controller: c,
             onAddTender: () => _openTenderForm(),
-            onCreateProfile: c.canManageUsers
-                ? () => CreateProfileDialog.show(context, c)
-                : null,
             onOpenDashboard: () => setState(() => _tabIndex = 2),
             onOpenAllList: () => setState(() => _tabIndex = 3),
             onOpenCalendar: () => setState(() => _tabIndex = 4),

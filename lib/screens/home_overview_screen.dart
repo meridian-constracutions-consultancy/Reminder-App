@@ -9,7 +9,6 @@ import '../widgets/employee_directory_panel.dart';
 class HomeOverviewScreen extends StatelessWidget {
   final AppController controller;
   final VoidCallback onAddTender;
-  final VoidCallback? onCreateProfile;
   final VoidCallback onOpenDashboard;
   final VoidCallback onOpenAllList;
   final VoidCallback onOpenCalendar;
@@ -18,7 +17,6 @@ class HomeOverviewScreen extends StatelessWidget {
     super.key,
     required this.controller,
     required this.onAddTender,
-    this.onCreateProfile,
     required this.onOpenDashboard,
     required this.onOpenAllList,
     required this.onOpenCalendar,
@@ -67,7 +65,7 @@ class HomeOverviewScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'MERIDIAN CONSTRUCTIONS â€¢ CORPORATE & CONSULTANCY DESK',
+                      'MERIDIAN CONSTRUCTIONS • CORPORATE & CONSULTANCY DESK',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w800,
@@ -93,8 +91,6 @@ class HomeOverviewScreen extends StatelessWidget {
                   runSpacing: 8,
                   alignment: narrow ? WrapAlignment.start : WrapAlignment.end,
                   children: [
-                    if (controller.canManageUsers && onCreateProfile != null)
-                      _InteractiveCreateProfileButton(onTap: onCreateProfile!),
                     ElevatedButton.icon(
                       onPressed: onAddTender,
                       icon: const Icon(Icons.add_rounded, size: 19),
@@ -198,7 +194,6 @@ class HomeOverviewScreen extends StatelessWidget {
           index: 4,
           child: EmployeeDirectoryPanel(
             controller: controller,
-            onCreateProfile: onCreateProfile,
           ),
         ),
         if (controller.visibleItems.isEmpty) ...[
@@ -215,79 +210,6 @@ class HomeOverviewScreen extends StatelessWidget {
           ),
         ],
       ],
-    );
-  }
-}
-
-class _InteractiveCreateProfileButton extends StatefulWidget {
-  final VoidCallback onTap;
-  const _InteractiveCreateProfileButton({required this.onTap});
-
-  @override
-  State<_InteractiveCreateProfileButton> createState() =>
-      _InteractiveCreateProfileButtonState();
-}
-
-class _InteractiveCreateProfileButtonState
-    extends State<_InteractiveCreateProfileButton> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 170),
-        curve: Curves.easeOutCubic,
-        transform: Matrix4.translationValues(0, _hovered ? -1.5 : 0, 0),
-        decoration: BoxDecoration(
-          color: _hovered ? MeridianColors.brass : MeridianColors.brassSoftBg,
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(
-            color: _hovered ? MeridianColors.brass : MeridianColors.brassBorder,
-          ),
-          boxShadow: _hovered
-              ? [
-                  BoxShadow(
-                    color: MeridianColors.brass.withOpacity(0.25),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ]
-              : const [],
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: widget.onTap,
-            borderRadius: BorderRadius.circular(11),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.person_add_alt_1_rounded,
-                    size: 18,
-                    color: _hovered ? Colors.white : MeridianColors.brass,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Create Profile',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color:
-                          _hovered ? Colors.white : MeridianColors.inkPrimary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

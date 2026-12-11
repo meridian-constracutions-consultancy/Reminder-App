@@ -105,7 +105,6 @@ class EmployeesScreen extends StatelessWidget {
           index: 1,
           child: EmployeeDirectoryPanel(
             controller: controller,
-            onCreateProfile: onCreateProfile,
           ),
         ),
       ],

@@ -6,15 +6,13 @@ import '../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 
 /// Shared Employee Directory section displaying employee names, role/contact
-/// details, Add Employee button, and confirmation-guarded profile deletion.
+/// details, and confirmation-guarded profile deletion.
 class EmployeeDirectoryPanel extends StatelessWidget {
   final AppController controller;
-  final VoidCallback? onCreateProfile;
 
   const EmployeeDirectoryPanel({
     super.key,
     required this.controller,
-    this.onCreateProfile,
   });
 
   Future<void> _confirmDeleteEmployee(
@@ -81,79 +79,39 @@ class EmployeeDirectoryPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final narrow = constraints.maxWidth < 520;
-              final headerInfo = Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(9),
-                    decoration: BoxDecoration(
-                      color: MeridianColors.panelTint,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: MeridianColors.borderSubtle),
-                    ),
-                    child: const Icon(
-                      Icons.badge_outlined,
-                      color: MeridianColors.navyDeep,
-                      size: 20,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Flexible(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Employees (${employees.length})',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Registered Manager & Normal User employee profiles and details.',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              );
-
-              final addBtn =
-                  (controller.canManageUsers && onCreateProfile != null)
-                      ? OutlinedButton.icon(
-                          onPressed: onCreateProfile,
-                          icon: const Icon(
-                            Icons.person_add_alt_1_rounded,
-                            size: 17,
-                          ),
-                          label: const Text('Add Employee'),
-                        )
-                      : null;
-
-              if (narrow) {
-                return Column(
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: MeridianColors.panelTint,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: MeridianColors.borderSubtle),
+                ),
+                child: const Icon(
+                  Icons.badge_outlined,
+                  color: MeridianColors.navyDeep,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    headerInfo,
-                    if (addBtn != null) ...[
-                      const SizedBox(height: 12),
-                      addBtn,
-                    ],
+                    Text(
+                      'Employees (${employees.length})',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Registered Manager & Normal User employee profiles and details.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   ],
-                );
-              }
-              return Row(
-                children: [
-                  Expanded(child: headerInfo),
-                  if (addBtn != null) ...[
-                    const SizedBox(width: 12),
-                    addBtn,
-                  ],
-                ],
-              );
-            },
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 16),
           if (employees.isEmpty)
@@ -167,7 +125,7 @@ class EmployeeDirectoryPanel extends StatelessWidget {
               ),
               child: Text(
                 controller.canManageUsers
-                    ? 'No employee profiles created yet. Use "Create Profile" or "Add Employee" to add a Manager or Normal User.'
+                    ? 'No employee profiles created yet. Use "Create Profile" in the Employee tab to add a Manager or Normal User.'
                     : 'No employee profiles registered yet.',
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
