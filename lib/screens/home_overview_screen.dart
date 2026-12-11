@@ -9,27 +9,20 @@ import '../widgets/employee_directory_panel.dart';
 class HomeOverviewScreen extends StatelessWidget {
   final AppController controller;
   final VoidCallback onAddTender;
-  final VoidCallback onOpenDashboard;
-  final VoidCallback onOpenAllList;
-  final VoidCallback onOpenCalendar;
 
   const HomeOverviewScreen({
     super.key,
     required this.controller,
     required this.onAddTender,
-    required this.onOpenDashboard,
-    required this.onOpenAllList,
-    required this.onOpenCalendar,
   });
 
   @override
   Widget build(BuildContext context) {
-    final activeCount = controller.activeItems.length;
     final tomorrowCount = controller.dueTomorrowItems.length;
     final todayCount = controller.dueTodayItems.length;
 
     final summaryText = (tomorrowCount + todayCount) > 0
-        ? '$todayCount due today â€¢ $tomorrowCount due tomorrow. Scheduled pop-up reminders are armed.'
+        ? '$todayCount due today • $tomorrowCount due tomorrow. Scheduled pop-up reminders are armed.'
         : 'All corporate, civil consultancy, tax, license, and tender reminders are ready.';
 
     return ListView(
@@ -127,71 +120,9 @@ class HomeOverviewScreen extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 20),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final isWide = constraints.maxWidth >= 820;
-            final cards = [
-              AnimatedReveal(
-                index: 1,
-                child: _QuickNavCard(
-                  icon: Icons.dashboard_rounded,
-                  accent: MeridianColors.navyDeep,
-                  title: 'Dashboard',
-                  subtitle:
-                      'View KPIs, Urgent Spotlight & Upcoming Pop-up Schedule ($activeCount active).',
-                  onTap: onOpenDashboard,
-                ),
-              ),
-              AnimatedReveal(
-                index: 2,
-                child: _QuickNavCard(
-                  icon: Icons.list_alt_rounded,
-                  accent: MeridianColors.brass,
-                  title: 'Reminder ALL list',
-                  subtitle:
-                      'Search, filter by category, edit, mark complete, or manage reminders.',
-                  onTap: onOpenAllList,
-                ),
-              ),
-              AnimatedReveal(
-                index: 3,
-                child: _QuickNavCard(
-                  icon: Icons.calendar_month_rounded,
-                  accent: MeridianColors.cyanBlueprint,
-                  title: 'Calendar',
-                  subtitle:
-                      'Click any date to inspect scheduled notifications and reminder details.',
-                  onTap: onOpenCalendar,
-                ),
-              ),
-            ];
-
-            if (isWide) {
-              return Row(
-                children: [
-                  Expanded(child: cards[0]),
-                  const SizedBox(width: 14),
-                  Expanded(child: cards[1]),
-                  const SizedBox(width: 14),
-                  Expanded(child: cards[2]),
-                ],
-              );
-            }
-            return Column(
-              children: [
-                cards[0],
-                const SizedBox(height: 12),
-                cards[1],
-                const SizedBox(height: 12),
-                cards[2],
-              ],
-            );
-          },
-        ),
         const SizedBox(height: 18),
         AnimatedReveal(
-          index: 4,
+          index: 1,
           child: EmployeeDirectoryPanel(
             controller: controller,
           ),
@@ -210,89 +141,6 @@ class HomeOverviewScreen extends StatelessWidget {
           ),
         ],
       ],
-    );
-  }
-}
-
-class _QuickNavCard extends StatefulWidget {
-  final IconData icon;
-  final Color accent;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  const _QuickNavCard({
-    required this.icon,
-    required this.accent,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-
-  @override
-  State<_QuickNavCard> createState() => _QuickNavCardState();
-}
-
-class _QuickNavCardState extends State<_QuickNavCard> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        transform: Matrix4.translationValues(0, _hovered ? -2 : 0, 0),
-        decoration: BoxDecoration(
-          color: MeridianColors.cardWhite,
-          borderRadius: BorderRadius.circular(15),
-          border: Border.all(
-            color: _hovered ? widget.accent : MeridianColors.borderSubtle,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: MeridianColors.navyDeep.withOpacity(_hovered ? 0.08 : 0.04),
-              blurRadius: _hovered ? 16 : 8,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: widget.onTap,
-            borderRadius: BorderRadius.circular(15),
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: widget.accent.withOpacity(0.11),
-                      borderRadius: BorderRadius.circular(11),
-                    ),
-                    child: Icon(widget.icon, color: widget.accent, size: 22),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    widget.title,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    widget.subtitle,
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
