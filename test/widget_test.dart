@@ -544,6 +544,7 @@ void main() {
       expect(find.text('Dashboard'), findsWidgets);
       expect(find.text('Reminder ALL list'), findsWidgets);
       expect(find.text('Calendar'), findsWidgets);
+      expect(find.text('Offline Alarm'), findsOneWidget);
       expect(find.text('Load Sample Data'), findsNothing);
       expect(find.text('Alerts'), findsNothing);
       expect(find.text('Cloud & App'), findsNothing);
@@ -634,6 +635,43 @@ void main() {
         find.text('Vendor & Subcontractor Milestone Payment Release'),
         findsOneWidget,
       );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+    });
+
+    testWidgets('Offline Alarm setup reports armed count and opens cleanly',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 860);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferences.setMockInitialValues({});
+      final controller = AppController(enablePlatformServices: false);
+      await tester.runAsync(() async {
+        await controller.initialize(autoAuthenticateForTest: true);
+        await controller.loadSampleConstructionTenders();
+      });
+
+      final status = await tester.runAsync(controller.getOfflineAlarmStatus);
+      expect(status, isNotNull);
+      expect(status!.pendingOfflineCount, greaterThan(0));
+
+      await tester.pumpWidget(MeridianReminderApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Offline Alarm'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Offline Alarm & Background Setup'), findsOneWidget);
+      expect(
+        find.text('${status.pendingOfflineCount} offline alarm slot(s) armed'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
 
       await tester.pumpWidget(const SizedBox.shrink());
       controller.dispose();

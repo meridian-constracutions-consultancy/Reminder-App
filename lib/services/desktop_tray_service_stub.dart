@@ -9,7 +9,14 @@ class DesktopTrayService {
 
   void setMinimizeToTray(bool value) {}
 
-  Future<void> initialize({required bool minimizeToTrayOnClose}) async {}
+  Future<void> initialize({
+    required bool minimizeToTrayOnClose,
+    bool startHidden = false,
+  }) async {}
+
+  Future<bool> isAutoStartEnabled() async => false;
+
+  Future<bool> setAutoStartEnabled(bool enabled) async => false;
 
   Future<void> showWindow() async {}
 

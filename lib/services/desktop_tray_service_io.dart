@@ -21,7 +21,10 @@ class DesktopTrayService with WindowListener, TrayListener {
     _minimizeToTrayOnClose = value;
   }
 
-  Future<void> initialize({required bool minimizeToTrayOnClose}) async {
+  Future<void> initialize({
+    required bool minimizeToTrayOnClose,
+    bool startHidden = false,
+  }) async {
     _minimizeToTrayOnClose = minimizeToTrayOnClose;
     if (!isSupported || _initialized) return;
 
@@ -35,8 +38,12 @@ class DesktopTrayService with WindowListener, TrayListener {
       );
 
       await windowManager.waitUntilReadyToShow(windowOptions, () async {
-        await windowManager.show();
-        await windowManager.focus();
+        if (startHidden) {
+          await windowManager.hide();
+        } else {
+          await windowManager.show();
+          await windowManager.focus();
+        }
       });
 
       await windowManager.setPreventClose(true);
@@ -46,6 +53,55 @@ class DesktopTrayService with WindowListener, TrayListener {
       _initialized = true;
     } catch (_) {
       // Safe no-op in headless/test runs
+    }
+  }
+
+  static const String _runRegKey =
+      r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run';
+  static const String _runValueName = 'MeridianConstructionsReminder';
+
+  Future<bool> isAutoStartEnabled() async {
+    if (!isSupported) return false;
+    try {
+      final result = await Process.run(
+        'reg',
+        ['query', _runRegKey, '/v', _runValueName],
+      );
+      return result.exitCode == 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> setAutoStartEnabled(bool enabled) async {
+    if (!isSupported) return false;
+    try {
+      if (enabled) {
+        final exe = Platform.resolvedExecutable;
+        final result = await Process.run(
+          'reg',
+          [
+            'add',
+            _runRegKey,
+            '/v',
+            _runValueName,
+            '/t',
+            'REG_SZ',
+            '/d',
+            '"$exe" --background',
+            '/f',
+          ],
+        );
+        return result.exitCode == 0;
+      } else {
+        final result = await Process.run(
+          'reg',
+          ['delete', _runRegKey, '/v', _runValueName, '/f'],
+        );
+        return result.exitCode == 0;
+      }
+    } catch (_) {
+      return false;
     }
   }
 

@@ -26,11 +26,34 @@ class TriggeredAlertEvent {
   });
 }
 
+class OfflineAlarmStatus {
+  final bool notificationsEnabled;
+  final bool exactAlarmsEnabled;
+  final bool backgroundTrayReady;
+  final int pendingOfflineCount;
+  final TargetPlatform platform;
+  final bool isWeb;
+
+  const OfflineAlarmStatus({
+    required this.notificationsEnabled,
+    required this.exactAlarmsEnabled,
+    required this.backgroundTrayReady,
+    required this.pendingOfflineCount,
+    required this.platform,
+    required this.isWeb,
+  });
+
+  bool get isFullyArmed =>
+      !isWeb &&
+      notificationsEnabled &&
+      (platform != TargetPlatform.android || exactAlarmsEnabled);
+}
+
 class NotificationService {
-  static const String _androidChannelId = 'meridian_tender_alerts';
-  static const String _androidChannelName = 'Meridian Tender & Task Alerts';
+  static const String _androidChannelId = 'meridian_alarm_default';
+  static const String _androidChannelName = 'Meridian Offline Alarms';
   static const String _androidChannelDesc =
-      'High-priority pop-up reminders for tender deadlines and construction tasks.';
+      'Offline alarm pop-ups for Meridian Constructions tenders and tasks even when the app is closed.';
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
@@ -129,6 +152,69 @@ class NotificationService {
     }
   }
 
+  /// Requests all Android permissions needed for offline alarm delivery
+  /// (notifications, exact alarm clock, and lock-screen full-screen intent).
+  Future<OfflineAlarmStatus> requestAllBackgroundPermissions({
+    int expectedFutureCount = 0,
+  }) async {
+    if (!kIsWeb && _initialized && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final androidPlugin = _plugin.resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+        await androidPlugin?.requestNotificationsPermission();
+        await androidPlugin?.requestExactAlarmsPermission();
+        await androidPlugin?.requestFullScreenIntentPermission();
+      } catch (_) {}
+    }
+    return getOfflineAlarmStatus(expectedFutureCount: expectedFutureCount);
+  }
+
+  /// Returns live readiness status for offline background alarms.
+  Future<OfflineAlarmStatus> getOfflineAlarmStatus({
+    int expectedFutureCount = 0,
+  }) async {
+    if (kIsWeb) {
+      return OfflineAlarmStatus(
+        notificationsEnabled: false,
+        exactAlarmsEnabled: false,
+        backgroundTrayReady: false,
+        pendingOfflineCount: 0,
+        platform: defaultTargetPlatform,
+        isWeb: true,
+      );
+    }
+
+    var notificationsEnabled = _permissionsGranted;
+    var exactAlarmsEnabled = true;
+    var pendingCount = expectedFutureCount;
+
+    if (_initialized && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final androidPlugin = _plugin.resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+        notificationsEnabled =
+            await androidPlugin?.areNotificationsEnabled() ??
+                _permissionsGranted;
+        exactAlarmsEnabled =
+            await androidPlugin?.canScheduleExactNotifications() ?? true;
+        final pending = await _plugin.pendingNotificationRequests();
+        pendingCount = pending.length;
+      } catch (_) {}
+    }
+
+    _permissionsGranted = notificationsEnabled;
+    return OfflineAlarmStatus(
+      notificationsEnabled: notificationsEnabled,
+      exactAlarmsEnabled: exactAlarmsEnabled,
+      backgroundTrayReady:
+          defaultTargetPlatform == TargetPlatform.windows ||
+              defaultTargetPlatform == TargetPlatform.android,
+      pendingOfflineCount: pendingCount,
+      platform: defaultTargetPlatform,
+      isWeb: false,
+    );
+  }
+
   NotificationDetails _buildDetails({
     required String title,
     required String body,
@@ -137,10 +223,10 @@ class NotificationService {
   }) {
     final hasRawSound = tunePreset.rawResourceName.isNotEmpty;
     final channelId = hasRawSound
-        ? 'meridian_tune_${tunePreset.rawResourceName}'
+        ? 'meridian_alarm_${tunePreset.rawResourceName}'
         : _androidChannelId;
     final channelName = hasRawSound
-        ? 'Meridian Alerts (${tunePreset.label})'
+        ? 'Meridian Offline Alarms (${tunePreset.label})'
         : _androidChannelName;
 
     final androidDetails = AndroidNotificationDetails(
@@ -149,19 +235,22 @@ class NotificationService {
       channelDescription: _androidChannelDesc,
       importance: Importance.max,
       priority: Priority.max,
-      ticker: 'Meridian Reminder',
+      ticker: 'Meridian Alarm',
       sound: hasRawSound
           ? RawResourceAndroidNotificationSound(tunePreset.rawResourceName)
           : null,
+      audioAttributesUsage: AudioAttributesUsage.alarm,
+      channelBypassDnd: true,
+      visibility: NotificationVisibility.public,
       styleInformation: BigTextStyleInformation(
         body,
         contentTitle: title,
-        summaryText: 'Meridian Constructions',
+        summaryText: 'Meridian Constructions • Offline Alarm',
       ),
       enableLights: true,
       enableVibration: true,
-      fullScreenIntent: urgent,
-      category: AndroidNotificationCategory.reminder,
+      fullScreenIntent: urgent || true,
+      category: AndroidNotificationCategory.alarm,
     );
 
     final windowsDetails = WindowsNotificationDetails(
@@ -211,25 +300,27 @@ class NotificationService {
         final id = notificationIdFor(item.id, rule.id);
         final tzTime = tz.TZDateTime.from(fireAt, tz.local);
 
+        final details = _buildDetails(
+          title: copy.title,
+          body: copy.body,
+          tunePreset: item.tunePreset,
+          urgent: rule.priority == NotificationPriority.extremeHigh ||
+              item.isDueTomorrowAt(fireAt) ||
+              item.isDueTodayAt(fireAt),
+        );
+
         try {
           await _plugin.zonedSchedule(
             id,
             copy.title,
             copy.body,
             tzTime,
-            _buildDetails(
-              title: copy.title,
-              body: copy.body,
-              tunePreset: item.tunePreset,
-              urgent: rule.priority == NotificationPriority.extremeHigh ||
-                  item.isDueTomorrowAt(fireAt) ||
-                  item.isDueTodayAt(fireAt),
-            ),
-            androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+            details,
+            androidScheduleMode: AndroidScheduleMode.alarmClock,
             payload: item.id,
           );
         } catch (_) {
-          // Fallback to inexact scheduling if exact alarm permission is denied
+          // Fallback through exactAllowWhileIdle -> inexactAllowWhileIdle if alarm clock permission is denied
           if (defaultTargetPlatform == TargetPlatform.android) {
             try {
               await _plugin.zonedSchedule(
@@ -237,15 +328,23 @@ class NotificationService {
                 copy.title,
                 copy.body,
                 tzTime,
-                _buildDetails(
-                  title: copy.title,
-                  body: copy.body,
-                  tunePreset: item.tunePreset,
-                ),
-                androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+                details,
+                androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
                 payload: item.id,
               );
-            } catch (_) {}
+            } catch (_) {
+              try {
+                await _plugin.zonedSchedule(
+                  id,
+                  copy.title,
+                  copy.body,
+                  tzTime,
+                  details,
+                  androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+                  payload: item.id,
+                );
+              } catch (_) {}
+            }
           }
         }
       }

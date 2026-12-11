@@ -4,10 +4,11 @@ import 'screens/home_shell.dart';
 import 'state/app_controller.dart';
 import 'theme/meridian_theme.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  final startInBackground = args.contains('--background');
   final controller = AppController();
-  await controller.initialize();
+  await controller.initialize(startInBackground: startInBackground);
   runApp(MeridianReminderApp(controller: controller));
 }
 

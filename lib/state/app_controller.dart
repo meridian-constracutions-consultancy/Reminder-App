@@ -197,7 +197,10 @@ class AppController extends ChangeNotifier {
     return queue;
   }
 
-  Future<void> initialize({bool autoAuthenticateForTest = false}) async {
+  Future<void> initialize({
+    bool autoAuthenticateForTest = false,
+    bool startInBackground = false,
+  }) async {
     _isLoading = true;
     notifyListeners();
 
@@ -232,6 +235,7 @@ class AppController extends ChangeNotifier {
       await _notifications.initialize();
       await _tray.initialize(
         minimizeToTrayOnClose: _syncConfig.minimizeToTrayOnClose,
+        startHidden: startInBackground,
       );
     }
 
@@ -922,6 +926,31 @@ class AppController extends ChangeNotifier {
       customTunePath: customTunePath,
       customTuneBase64: customTuneBase64,
     );
+  }
+
+  Future<OfflineAlarmStatus> getOfflineAlarmStatus() {
+    return _notifications.getOfflineAlarmStatus(
+      expectedFutureCount: upcomingNotifications.length,
+    );
+  }
+
+  Future<OfflineAlarmStatus> requestBackgroundAlarmPermissions() async {
+    await _notifications.requestAllBackgroundPermissions(
+      expectedFutureCount: upcomingNotifications.length,
+    );
+    await _notifications.syncScheduledNotifications(_allItems);
+    notifyListeners();
+    return _notifications.getOfflineAlarmStatus(
+      expectedFutureCount: upcomingNotifications.length,
+    );
+  }
+
+  Future<bool> isWindowsAutoStartEnabled() => _tray.isAutoStartEnabled();
+
+  Future<bool> setWindowsAutoStartEnabled(bool enabled) async {
+    final ok = await _tray.setAutoStartEnabled(enabled);
+    notifyListeners();
+    return ok;
   }
 
   Future<void> previewTune({

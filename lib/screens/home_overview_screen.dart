@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/blueprint_graphics.dart';
+import '../widgets/offline_alarm_dialog.dart';
 
 class HomeOverviewScreen extends StatelessWidget {
   final AppController controller;
@@ -90,9 +91,19 @@ class HomeOverviewScreen extends StatelessWidget {
                 final actions = Wrap(
                   spacing: 10,
                   runSpacing: 8,
+                  alignment: narrow ? WrapAlignment.start : WrapAlignment.end,
                   children: [
                     if (controller.canManageUsers && onCreateProfile != null)
                       _InteractiveCreateProfileButton(onTap: onCreateProfile!),
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          OfflineAlarmDialog.show(context, controller),
+                      icon: const Icon(
+                        Icons.alarm_on_rounded,
+                        size: 17,
+                      ),
+                      label: const Text('Offline Alarm'),
+                    ),
                     OutlinedButton.icon(
                       onPressed: controller.sendTestNotification,
                       icon: const Icon(
@@ -120,10 +131,17 @@ class HomeOverviewScreen extends StatelessWidget {
                   );
                 }
                 return Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Expanded(child: titleCol),
+                    Expanded(flex: 5, child: titleCol),
                     const SizedBox(width: 16),
-                    actions,
+                    Expanded(
+                      flex: 6,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: actions,
+                      ),
+                    ),
                   ],
                 );
               },
