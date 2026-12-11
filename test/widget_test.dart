@@ -678,5 +678,70 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       controller.dispose();
     });
+
+    testWidgets(
+        'Home Employee section displays employee details and supports deletion',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 860);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferences.setMockInitialValues({});
+      final controller = AppController(enablePlatformServices: false);
+      await tester.runAsync(() async {
+        await controller.initialize(autoAuthenticateForTest: true);
+        await controller.createCustomUser(
+          name: 'Ravi Engineer',
+          username: 'ravi',
+          contact: 'ravi@meridian.in',
+          role: UserRole.manager,
+          password: 'Ravi@123',
+          pin: '5839',
+        );
+      });
+
+      await tester.pumpWidget(MeridianReminderApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      final homeScrollable = find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            ),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.text('Employees (1)'),
+        200,
+        scrollable: homeScrollable,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Employees (1)'), findsOneWidget);
+      expect(find.text('Ravi Engineer'), findsOneWidget);
+      expect(find.text('ravi'), findsOneWidget);
+      expect(find.text('ravi@meridian.in'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Delete'),
+        150,
+        scrollable: homeScrollable,
+      );
+      expect(find.text('Delete'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Delete'));
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Delete Employee Profile?'), findsOneWidget);
+      await tester.tap(find.text('Delete Employee'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Employees (0)'), findsOneWidget);
+      expect(find.text('Ravi Engineer'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+    });
   });
 }
