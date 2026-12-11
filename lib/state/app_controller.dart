@@ -43,7 +43,9 @@ class AppController extends ChangeNotifier {
   int _failedLoginAttempts = 0;
   int _lockoutCount = 0;
   DateTime? _lockoutUntil;
-  int _autoLockMinutes = 15;
+  int _autoLockMinutes = 5;
+  DateTime? _lastActivityAt;
+  DateTime? _lastPersistedActivityAt;
   List<SecurityAuditEntry> _securityAuditLogs = [];
 
   TenderListFilter _listFilter = TenderListFilter.all;
@@ -209,6 +211,7 @@ class AppController extends ChangeNotifier {
   Future<void> initialize({
     bool autoAuthenticateForTest = false,
     bool startInBackground = false,
+    DateTime? referenceNow,
   }) async {
     _isLoading = true;
     notifyListeners();
@@ -240,6 +243,12 @@ class AppController extends ChangeNotifier {
     _autoLockMinutes = await _storage.loadAutoLockMinutes();
     _securityAuditLogs = await _storage.loadSecurityAuditLogs();
 
+    if (_syncConfig.isConfigured &&
+        _syncConfig.autoSync &&
+        _userProfiles.isEmpty) {
+      await syncNow();
+    }
+
     if (autoAuthenticateForTest) {
       if (_userProfiles.isEmpty) {
         final testAdmin = UserProfile.createSecureProfile(
@@ -258,6 +267,42 @@ class AppController extends ChangeNotifier {
         (u) => u.role == UserRole.admin && u.isActive,
         orElse: () => _userProfiles.first,
       );
+      _lastActivityAt = referenceNow ?? DateTime.now();
+    } else {
+      final savedSession = await _storage.loadActiveSession();
+      if (savedSession.userId != null) {
+        final now = referenceNow ?? DateTime.now();
+        final matchIdx = _userProfiles.indexWhere(
+          (u) => u.id == savedSession.userId && u.isActive,
+        );
+        final matched = matchIdx >= 0 ? _userProfiles[matchIdx] : null;
+        final lastAt = savedSession.lastActivityAt;
+        final withinIdleLimit = matched != null &&
+            (_autoLockMinutes <= 0 ||
+                (lastAt != null &&
+                    now.difference(lastAt) <
+                        Duration(minutes: _autoLockMinutes)));
+        if (withinIdleLimit) {
+          _currentUser = matched;
+          _lastUserId = matched.id;
+          _lastActivityAt = now;
+          _lastPersistedActivityAt = now;
+          await _storage.saveActiveSession(
+            userId: matched.id,
+            lastActivityAt: now,
+          );
+        } else {
+          await _storage.saveActiveSession(userId: null);
+          if (matched != null) {
+            await _recordSecurityEvent(
+              eventType: 'AUTO_LOCK',
+              actor: matched.name,
+              detail:
+                  'Session expired after $_autoLockMinutes min of inactivity.',
+            );
+          }
+        }
+      }
     }
 
     _notifications.setAudioEnabled(_enablePlatformServices);
@@ -287,15 +332,12 @@ class AppController extends ChangeNotifier {
 
     await runLifecycleMaintenance();
 
-    if (_syncConfig.isConfigured &&
-        _syncConfig.autoSync &&
-        _userProfiles.isEmpty) {
-      await syncNow();
-    }
-
     _isLoading = false;
     if (activeItems.isNotEmpty) {
       _selectedTenderId = activeItems.first.id;
+    }
+    if (isAuthenticated) {
+      _resetIdleLockTimer();
     }
     notifyListeners();
 
@@ -365,6 +407,7 @@ class AppController extends ChangeNotifier {
     _lastUserId = admin.id;
     await _storage.saveUserProfiles(_userProfiles);
     await _storage.saveLastUserId(admin.id);
+    await _persistSessionActivity(force: true);
     await _recordSecurityEvent(
       eventType: 'ADMIN_CREATED',
       actor: admin.name,
@@ -493,6 +536,7 @@ class AppController extends ChangeNotifier {
     _currentUser = activeProfile;
     _lastUserId = activeProfile.id;
     await _storage.saveLastUserId(activeProfile.id);
+    await _persistSessionActivity(force: true);
     await _recordSecurityEvent(
       eventType: 'LOGIN_SUCCESS',
       actor: activeProfile.name,
@@ -511,6 +555,9 @@ class AppController extends ChangeNotifier {
     _idleLockTimer?.cancel();
     _idleLockTimer = null;
     _currentUser = null;
+    _lastActivityAt = null;
+    _lastPersistedActivityAt = null;
+    unawaited(_storage.saveActiveSession(userId: null));
     if (dueToInactivity && prevUser != null) {
       unawaited(
         _recordSecurityEvent(
@@ -523,9 +570,39 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void recordUserActivity() {
-    if (!isAuthenticated || _autoLockMinutes <= 0) return;
+  void recordUserActivity({bool forcePersist = false, DateTime? referenceNow}) {
+    if (!isAuthenticated) return;
     _resetIdleLockTimer();
+    unawaited(_persistSessionActivity(force: forcePersist, referenceNow: referenceNow));
+  }
+
+  Future<void> _persistSessionActivity({
+    bool force = false,
+    DateTime? referenceNow,
+  }) async {
+    final user = _currentUser;
+    if (user == null) return;
+    final now = referenceNow ?? DateTime.now();
+    _lastActivityAt = now;
+    if (!force &&
+        _lastPersistedActivityAt != null &&
+        now.difference(_lastPersistedActivityAt!).inSeconds < 10) {
+      return;
+    }
+    _lastPersistedActivityAt = now;
+    await _storage.saveActiveSession(userId: user.id, lastActivityAt: now);
+  }
+
+  void checkInactivityOnResume({DateTime? referenceNow}) {
+    if (!isAuthenticated || _autoLockMinutes <= 0) return;
+    final now = referenceNow ?? DateTime.now();
+    final last = _lastActivityAt;
+    if (last != null &&
+        now.difference(last) >= Duration(minutes: _autoLockMinutes)) {
+      lockSession(dueToInactivity: true);
+    } else {
+      recordUserActivity(forcePersist: true, referenceNow: now);
+    }
   }
 
   Future<void> setAutoLockMinutes(int minutes) async {

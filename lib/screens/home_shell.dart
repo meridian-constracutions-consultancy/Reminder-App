@@ -23,7 +23,7 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _tabIndex = 0;
   String? _shownAlertId;
   bool _showingForceReset = false;
@@ -31,6 +31,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.controller.addListener(_onControllerChanged);
     widget.controller.trayService.onNewTenderRequested = () {
       if (mounted) _openTenderForm();
@@ -42,8 +43,20 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.controller.removeListener(_onControllerChanged);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      widget.controller.checkInactivityOnResume();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      widget.controller.recordUserActivity(forcePersist: true);
+    }
   }
 
   void _onControllerChanged() {
@@ -191,6 +204,7 @@ class _HomeShellState extends State<HomeShell> {
         return Listener(
           behavior: HitTestBehavior.translucent,
           onPointerDown: (_) => c.recordUserActivity(),
+          onPointerSignal: (_) => c.recordUserActivity(),
           child: Scaffold(
           backgroundColor: MeridianColors.paperCanvas,
           appBar: PreferredSize(

@@ -860,5 +860,61 @@ void main() {
       expect(blockedRes.message, contains('Too many failed attempts'));
       restarted.dispose();
     });
+
+    test(
+        'Session persists across reloads within 5 minutes and auto-logouts after 5 minutes idle',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final baseTime = DateTime(2026, 12, 11, 16, 0);
+
+      final c1 = AppController(enablePlatformServices: false);
+      await c1.initialize();
+      expect(c1.autoLockMinutes, 5);
+
+      final reg = await c1.registerInitialAdmin(
+        name: 'Harsh Admin',
+        username: 'harsh',
+        contact: 'harsh@meridian.in',
+        password: 'Harsh@123',
+        confirmPassword: 'Harsh@123',
+        pin: '4829',
+      );
+      expect(reg.ok, isTrue);
+      c1.recordUserActivity(forcePersist: true, referenceNow: baseTime);
+      c1.dispose();
+
+      // Reload 2 minutes later -> stays logged in
+      final c2 = AppController(enablePlatformServices: false);
+      await c2.initialize(
+        referenceNow: baseTime.add(const Duration(minutes: 2)),
+      );
+      expect(c2.isAuthenticated, isTrue);
+      expect(c2.currentUser?.username, 'harsh');
+
+      // Idle resume check 5 minutes later -> auto-logout
+      c2.checkInactivityOnResume(
+        referenceNow: baseTime.add(const Duration(minutes: 7)),
+      );
+      expect(c2.isAuthenticated, isFalse);
+      c2.dispose();
+
+      // Log back in, record activity, then reload after 5+ minutes of inactivity -> logged out
+      final c3 = AppController(enablePlatformServices: false);
+      await c3.initialize();
+      await c3.authenticateWithId(
+        identifier: 'harsh',
+        secret: '4829',
+        usePin: true,
+      );
+      c3.recordUserActivity(forcePersist: true, referenceNow: baseTime);
+      c3.dispose();
+
+      final c4 = AppController(enablePlatformServices: false);
+      await c4.initialize(
+        referenceNow: baseTime.add(const Duration(minutes: 5, seconds: 1)),
+      );
+      expect(c4.isAuthenticated, isFalse);
+      c4.dispose();
+    });
   });
 }

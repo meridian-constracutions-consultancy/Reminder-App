@@ -47,6 +47,8 @@ class LocalStorageService {
   static const _firedKeysKey = 'meridian_fired_keys_v1';
   static const _usersKey = 'meridian_user_profiles_v2';
   static const _activeUserIdKey = 'meridian_active_user_id_v2';
+  static const _activeSessionUserIdKey = 'meridian_session_user_id_v1';
+  static const _lastActivityAtKey = 'meridian_last_activity_at_v1';
   static const _rateLimitKey = 'meridian_login_rate_limit_v1';
   static const _autoLockMinutesKey = 'meridian_auto_lock_minutes_v1';
   static const _securityLogsKey = 'meridian_security_audit_logs_v1';
@@ -171,9 +173,36 @@ class LocalStorageService {
     );
   }
 
+  Future<({String? userId, DateTime? lastActivityAt})> loadActiveSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    final userId = prefs.getString(_activeSessionUserIdKey);
+    final rawTime = prefs.getString(_lastActivityAtKey);
+    return (
+      userId: (userId != null && userId.isNotEmpty) ? userId : null,
+      lastActivityAt: rawTime != null ? DateTime.tryParse(rawTime) : null,
+    );
+  }
+
+  Future<void> saveActiveSession({
+    required String? userId,
+    DateTime? lastActivityAt,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (userId == null || userId.isEmpty) {
+      await prefs.remove(_activeSessionUserIdKey);
+      await prefs.remove(_lastActivityAtKey);
+    } else {
+      await prefs.setString(_activeSessionUserIdKey, userId);
+      await prefs.setString(
+        _lastActivityAtKey,
+        (lastActivityAt ?? DateTime.now()).toIso8601String(),
+      );
+    }
+  }
+
   Future<int> loadAutoLockMinutes() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getInt(_autoLockMinutesKey) ?? 15;
+    return prefs.getInt(_autoLockMinutesKey) ?? 5;
   }
 
   Future<void> saveAutoLockMinutes(int minutes) async {
