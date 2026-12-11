@@ -41,7 +41,10 @@ class AppController extends ChangeNotifier {
   UserProfile? _currentUser;
   String? _lastUserId;
   int _failedLoginAttempts = 0;
+  int _lockoutCount = 0;
   DateTime? _lockoutUntil;
+  int _autoLockMinutes = 15;
+  List<SecurityAuditEntry> _securityAuditLogs = [];
 
   TenderListFilter _listFilter = TenderListFilter.all;
   TenderCategory? _categoryFilter;
@@ -54,6 +57,7 @@ class AppController extends ChangeNotifier {
   bool _lastSyncOk = true;
 
   Timer? _schedulerTimer;
+  Timer? _idleLockTimer;
   StreamSubscription<TriggeredAlertEvent>? _alertSub;
   StreamSubscription<String>? _tapSub;
 
@@ -94,7 +98,11 @@ class AppController extends ChangeNotifier {
   bool get needsAdminSetup => _userProfiles.isEmpty;
   UserRole get currentRole => _currentUser?.role ?? UserRole.normalUser;
   int get failedLoginAttempts => _failedLoginAttempts;
+  int get lockoutCount => _lockoutCount;
   DateTime? get lockoutUntil => _lockoutUntil;
+  int get autoLockMinutes => _autoLockMinutes;
+  List<SecurityAuditEntry> get securityAuditLogs =>
+      List.unmodifiable(_securityAuditLogs);
 
   bool get isLoginLockedOut =>
       _lockoutUntil != null && DateTime.now().isBefore(_lockoutUntil!);
@@ -210,6 +218,12 @@ class AppController extends ChangeNotifier {
     _firedRuleKeys = await _storage.loadFiredRuleKeys();
     _userProfiles = await _storage.loadUserProfiles();
     _lastUserId = await _storage.loadLastUserId();
+    final rateState = await _storage.loadLoginRateLimit();
+    _failedLoginAttempts = rateState.failedAttempts;
+    _lockoutCount = rateState.lockoutCount;
+    _lockoutUntil = rateState.lockoutUntil;
+    _autoLockMinutes = await _storage.loadAutoLockMinutes();
+    _securityAuditLogs = await _storage.loadSecurityAuditLogs();
 
     if (autoAuthenticateForTest) {
       if (_userProfiles.isEmpty) {
@@ -330,6 +344,12 @@ class AppController extends ChangeNotifier {
     _lastUserId = admin.id;
     await _storage.saveUserProfiles(_userProfiles);
     await _storage.saveLastUserId(admin.id);
+    await _recordSecurityEvent(
+      eventType: 'ADMIN_CREATED',
+      actor: admin.name,
+      detail: 'Primary Admin profile registered with PBKDF2-HMAC-SHA256.',
+    );
+    _resetIdleLockTimer();
     notifyListeners();
     return (ok: true, message: 'Admin profile registered. Welcome, ${admin.name}!');
   }
@@ -343,6 +363,11 @@ class AppController extends ChangeNotifier {
   }) async {
     if (isLoginLockedOut) {
       final secs = _lockoutUntil!.difference(DateTime.now()).inSeconds + 1;
+      await _recordSecurityEvent(
+        eventType: 'RATE_LIMIT_BLOCK',
+        actor: SecurityService.sanitizeText(identifier),
+        detail: 'Blocked login attempt during active rate-limit lockout (${secs}s remaining).',
+      );
       return (
         ok: false,
         message: 'Too many failed attempts. Try again in ${secs}s.',
@@ -371,14 +396,40 @@ class AppController extends ChangeNotifier {
     if (!verified) {
       _failedLoginAttempts++;
       if (_failedLoginAttempts >= 5) {
-        _lockoutUntil = DateTime.now().add(const Duration(seconds: 30));
+        _lockoutCount++;
+        final lockoutSecs = _lockoutCount >= 3
+            ? 600
+            : (_lockoutCount == 2 ? 120 : 30);
+        _lockoutUntil = DateTime.now().add(Duration(seconds: lockoutSecs));
         _failedLoginAttempts = 0;
+        await _storage.saveLoginRateLimit(
+          failedAttempts: _failedLoginAttempts,
+          lockoutCount: _lockoutCount,
+          lockoutUntil: _lockoutUntil,
+        );
+        await _recordSecurityEvent(
+          eventType: 'LOGIN_LOCKOUT',
+          actor: SecurityService.sanitizeText(identifier),
+          detail: '5 failed attempts. Account locked for ${lockoutSecs}s (escalation #$_lockoutCount).',
+        );
         notifyListeners();
         return (
           ok: false,
-          message: 'Security Lockout: 5 invalid attempts. Wait 30 seconds.',
+          message:
+              'Security Lockout: 5 invalid attempts. Wait $lockoutSecs seconds.',
         );
       }
+      await _storage.saveLoginRateLimit(
+        failedAttempts: _failedLoginAttempts,
+        lockoutCount: _lockoutCount,
+        lockoutUntil: _lockoutUntil,
+      );
+      await _recordSecurityEvent(
+        eventType: 'LOGIN_FAILED',
+        actor: SecurityService.sanitizeText(identifier),
+        detail:
+            'Failed ${usePin ? 'PIN' : 'Password'} attempt ($_failedLoginAttempts/5).',
+      );
       notifyListeners();
       return (
         ok: false,
@@ -387,18 +438,118 @@ class AppController extends ChangeNotifier {
       );
     }
 
+    // Upgrade legacy SHA-256 secret hashes to PBKDF2-HMAC-SHA256 automatically on sign-in
+    var activeProfile = profile;
+    if (usePin && !SecurityService.isPbkdf2Hash(profile.pinHash)) {
+      final newSalt = SecurityService.generateSalt();
+      activeProfile = profile.copyWith(
+        pinSalt: newSalt,
+        pinHash: SecurityService.hashPasscode(secret.trim(), newSalt),
+      );
+    } else if (!usePin && !SecurityService.isPbkdf2Hash(profile.passwordHash)) {
+      final newSalt = SecurityService.generateSalt();
+      activeProfile = profile.copyWith(
+        passwordSalt: newSalt,
+        passwordHash: SecurityService.hashPasscode(secret, newSalt),
+      );
+    }
+    if (!identical(activeProfile, profile) && idx >= 0) {
+      _userProfiles[idx] = activeProfile;
+      await _storage.saveUserProfiles(_userProfiles);
+    }
+
     _failedLoginAttempts = 0;
+    _lockoutCount = 0;
     _lockoutUntil = null;
-    _currentUser = profile;
-    _lastUserId = profile.id;
-    await _storage.saveLastUserId(profile.id);
+    await _storage.saveLoginRateLimit(
+      failedAttempts: 0,
+      lockoutCount: 0,
+      lockoutUntil: null,
+    );
+    _currentUser = activeProfile;
+    _lastUserId = activeProfile.id;
+    await _storage.saveLastUserId(activeProfile.id);
+    await _recordSecurityEvent(
+      eventType: 'LOGIN_SUCCESS',
+      actor: activeProfile.name,
+      detail: 'Authenticated via ${usePin ? 'PIN Lock' : 'Password'} (${activeProfile.role.label}).',
+    );
+    _resetIdleLockTimer();
     notifyListeners();
-    return (ok: true, message: 'Signed in as ${profile.name} (${profile.role.label}).');
+    return (
+      ok: true,
+      message: 'Signed in as ${activeProfile.name} (${activeProfile.role.label}).',
+    );
   }
 
-  void lockSession() {
+  void lockSession({bool dueToInactivity = false}) {
+    final prevUser = _currentUser;
+    _idleLockTimer?.cancel();
+    _idleLockTimer = null;
     _currentUser = null;
+    if (dueToInactivity && prevUser != null) {
+      unawaited(
+        _recordSecurityEvent(
+          eventType: 'AUTO_LOCK',
+          actor: prevUser.name,
+          detail: 'Session locked automatically after $_autoLockMinutes min of inactivity.',
+        ),
+      );
+    }
     notifyListeners();
+  }
+
+  void recordUserActivity() {
+    if (!isAuthenticated || _autoLockMinutes <= 0) return;
+    _resetIdleLockTimer();
+  }
+
+  Future<void> setAutoLockMinutes(int minutes) async {
+    _autoLockMinutes = minutes;
+    await _storage.saveAutoLockMinutes(minutes);
+    if (minutes <= 0) {
+      _idleLockTimer?.cancel();
+      _idleLockTimer = null;
+    } else {
+      _resetIdleLockTimer();
+    }
+    await _recordSecurityEvent(
+      eventType: 'SECURITY_POLICY',
+      actor: _currentUser?.name ?? 'Admin',
+      detail: minutes <= 0
+          ? 'Disabled automatic idle session lock.'
+          : 'Set idle session auto-lock to $minutes minute(s).',
+    );
+    notifyListeners();
+  }
+
+  void _resetIdleLockTimer() {
+    _idleLockTimer?.cancel();
+    if (!_enablePlatformServices || _autoLockMinutes <= 0 || !isAuthenticated) {
+      return;
+    }
+    _idleLockTimer = Timer(
+      Duration(minutes: _autoLockMinutes),
+      () => lockSession(dueToInactivity: true),
+    );
+  }
+
+  Future<void> _recordSecurityEvent({
+    required String eventType,
+    required String actor,
+    required String detail,
+  }) async {
+    final entry = SecurityAuditEntry(
+      eventType: eventType,
+      actor: actor.isEmpty ? 'System' : actor,
+      detail: detail,
+      timestamp: DateTime.now(),
+    );
+    _securityAuditLogs = [entry, ..._securityAuditLogs];
+    if (_securityAuditLogs.length > 50) {
+      _securityAuditLogs = _securityAuditLogs.sublist(0, 50);
+    }
+    await _storage.saveSecurityAuditLogs(_securityAuditLogs);
   }
 
   Future<({bool ok, String message})> changeOwnPin({
@@ -424,7 +575,15 @@ class AppController extends ChangeNotifier {
       _userProfiles[idx] = updated;
       _currentUser = updated;
       await _storage.saveUserProfiles(_userProfiles);
+      await _recordSecurityEvent(
+        eventType: 'PIN_UPDATED',
+        actor: updated.name,
+        detail: 'Updated PIN lock with fresh salt and PBKDF2-HMAC-SHA256 hash.',
+      );
       notifyListeners();
+      if (_syncConfig.isConfigured && _syncConfig.autoSync) {
+        unawaited(syncNow());
+      }
     }
     return (ok: true, message: 'PIN lock updated securely.');
   }
@@ -452,7 +611,15 @@ class AppController extends ChangeNotifier {
       _userProfiles[idx] = updated;
       _currentUser = updated;
       await _storage.saveUserProfiles(_userProfiles);
+      await _recordSecurityEvent(
+        eventType: 'PASSWORD_UPDATED',
+        actor: updated.name,
+        detail: 'Updated password with fresh salt and PBKDF2-HMAC-SHA256 hash.',
+      );
       notifyListeners();
+      if (_syncConfig.isConfigured && _syncConfig.autoSync) {
+        unawaited(syncNow());
+      }
     }
     return (ok: true, message: 'Password updated securely.');
   }
@@ -570,6 +737,11 @@ class AppController extends ChangeNotifier {
     );
     _userProfiles = [..._userProfiles, created];
     await _storage.saveUserProfiles(_userProfiles);
+    await _recordSecurityEvent(
+      eventType: 'EMPLOYEE_CREATED',
+      actor: _currentUser?.name ?? 'Admin',
+      detail: 'Created ${created.name} (${role.label}) with salted PBKDF2 hash.',
+    );
     notifyListeners();
     if (_syncConfig.isConfigured && _syncConfig.autoSync) {
       unawaited(syncNow());
@@ -664,6 +836,11 @@ class AppController extends ChangeNotifier {
     _userProfiles.removeAt(idx);
     _deletedProfileIds.add(userId);
     await _storage.saveUserProfiles(_userProfiles);
+    await _recordSecurityEvent(
+      eventType: 'EMPLOYEE_DELETED',
+      actor: _currentUser?.name ?? 'Admin',
+      detail: 'Deleted employee profile "$removedName".',
+    );
     notifyListeners();
     if (_syncConfig.isConfigured && _syncConfig.autoSync) {
       unawaited(syncNow());
@@ -1087,6 +1264,7 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _schedulerTimer?.cancel();
+    _idleLockTimer?.cancel();
     _alertSub?.cancel();
     _tapSub?.cancel();
     _notifications.dispose();

@@ -202,6 +202,8 @@ void main() {
 
       final salt = SecurityService.generateSalt();
       final hash = SecurityService.hashPasscode('4829', salt);
+      expect(SecurityService.isPbkdf2Hash(hash), isTrue);
+      expect(hash, startsWith('pbkdf2_sha256\$10000\$'));
       expect(SecurityService.verifyPasscode('4829', salt, hash), isTrue);
       expect(SecurityService.verifyPasscode('0000', salt, hash), isFalse);
 
@@ -836,6 +838,76 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       controller.dispose();
+    });
+
+    testWidgets(
+        'App Security Center shows PBKDF2 hashing, rate limiting, auto-lock, and audit logs',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 860);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferences.setMockInitialValues({});
+      final controller = AppController(enablePlatformServices: false);
+      await tester.runAsync(
+        () => controller.initialize(autoAuthenticateForTest: true),
+      );
+      await tester.runAsync(() => controller.setAutoLockMinutes(5));
+
+      // Verify persistent rate limit + audit log recording on failed attempts
+      controller.lockSession();
+      for (int i = 0; i < 5; i++) {
+        await tester.runAsync(
+          () => controller.authenticateWithId(
+            identifier: 'admin',
+            secret: '9999',
+            usePin: true,
+          ),
+        );
+      }
+      expect(controller.isLoginLockedOut, isTrue);
+
+      // Simulate app restart -> rate limit lockout still persists
+      controller.dispose();
+      final restarted = AppController(enablePlatformServices: false);
+      await tester.runAsync(() => restarted.initialize());
+      expect(restarted.isLoginLockedOut, isTrue);
+      final blockedRes = await tester.runAsync(
+        () => restarted.authenticateWithId(
+          identifier: 'admin',
+          secret: '4829',
+          usePin: true,
+        ),
+      );
+      expect(blockedRes, isNotNull);
+      expect(blockedRes!.ok, isFalse);
+      expect(blockedRes.message, contains('Too many failed attempts'));
+      restarted.dispose();
+
+      // Open UI cleanly as authenticated Admin to inspect App Security Center
+      final uiCtrl = AppController(enablePlatformServices: false);
+      await tester.runAsync(
+        () => uiCtrl.initialize(autoAuthenticateForTest: true),
+      );
+      await tester.runAsync(() => uiCtrl.setAutoLockMinutes(30));
+
+      await tester.pumpWidget(MeridianReminderApp(controller: uiCtrl));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('App Security'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Application Security Center'), findsOneWidget);
+      expect(find.text('PBKDF2-HMAC-SHA256 Database Hashing'), findsOneWidget);
+      expect(find.text('Brute-Force Login Rate Limiting'), findsOneWidget);
+      expect(find.text('Idle Session Auto-Lock'), findsOneWidget);
+
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      uiCtrl.dispose();
     });
   });
 }

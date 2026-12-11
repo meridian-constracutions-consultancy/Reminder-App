@@ -20,7 +20,7 @@ export function createTursoClient(options = {}) {
 }
 
 /**
- * Ensures required Meridian Constructions tables and indexes exist in Turso.
+ * Ensures required Meridian Constructions tables and security columns exist in Turso.
  */
 export async function ensureSchema(db) {
   await db.executeMultiple(`
@@ -43,6 +43,11 @@ export async function ensureSchema(db) {
       contact TEXT NOT NULL,
       role TEXT NOT NULL,
       is_active INTEGER NOT NULL DEFAULT 1,
+      password_hash TEXT NOT NULL DEFAULT '',
+      password_salt TEXT NOT NULL DEFAULT '',
+      pin_hash TEXT NOT NULL DEFAULT '',
+      pin_salt TEXT NOT NULL DEFAULT '',
+      hash_algorithm TEXT NOT NULL DEFAULT 'pbkdf2_sha256',
       payload TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       deleted_at TEXT,
@@ -51,5 +56,41 @@ export async function ensureSchema(db) {
 
     CREATE INDEX IF NOT EXISTS idx_meridian_profiles_workspace
       ON meridian_profiles (workspace_id, role, is_active);
+
+    CREATE TABLE IF NOT EXISTS meridian_login_limits (
+      identifier_key TEXT PRIMARY KEY,
+      failed_attempts INTEGER NOT NULL DEFAULT 0,
+      lockout_count INTEGER NOT NULL DEFAULT 0,
+      lockout_until TEXT,
+      last_attempt_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS meridian_security_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      workspace_id TEXT NOT NULL,
+      event_type TEXT NOT NULL,
+      actor TEXT NOT NULL,
+      detail TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_meridian_security_logs_workspace
+      ON meridian_security_logs (workspace_id, id DESC);
   `);
+
+  // Safe idempotent migration for pre-existing meridian_profiles tables
+  const profileMigrations = [
+    "ALTER TABLE meridian_profiles ADD COLUMN password_hash TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE meridian_profiles ADD COLUMN password_salt TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE meridian_profiles ADD COLUMN pin_hash TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE meridian_profiles ADD COLUMN pin_salt TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE meridian_profiles ADD COLUMN hash_algorithm TEXT NOT NULL DEFAULT 'pbkdf2_sha256'",
+  ];
+  for (const sql of profileMigrations) {
+    try {
+      await db.execute(sql);
+    } catch {
+      // Column already exists
+    }
+  }
 }

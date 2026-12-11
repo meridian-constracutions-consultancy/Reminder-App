@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
@@ -23,20 +24,87 @@ class SecurityService {
 
   static final Random _secureRandom = Random.secure();
 
+  static const int pbkdf2Iterations = 10000;
+
   static String generateSalt() {
     final bytes = List<int>.generate(16, (_) => _secureRandom.nextInt(256));
     return base64UrlEncode(bytes);
   }
 
-  /// Salted SHA-256 digest for user profile PINs / passcodes.
-  static String hashPasscode(String passcode, String salt) {
-    final bytes = utf8.encode('$salt:${passcode.trim()}');
-    return sha256.convert(bytes).toString();
+  /// Key-stretched PBKDF2-HMAC-SHA256 digest (`pbkdf2_sha256$<iter>$<hex>`)
+  /// compatible byte-for-byte with Node.js `crypto.pbkdf2Sync(..., 'sha256')`.
+  static String hashPasscode(
+    String passcode,
+    String salt, {
+    int iterations = pbkdf2Iterations,
+  }) {
+    final digest = _pbkdf2Sha256(
+      utf8.encode(passcode.trim()),
+      utf8.encode(salt),
+      iterations,
+      32,
+    );
+    return 'pbkdf2_sha256\$$iterations\$$digest';
   }
 
-  /// Constant-time comparison to resist timing side-channels.
-  static bool verifyPasscode(String passcode, String salt, String expectedHash) {
-    final actual = hashPasscode(passcode, salt);
+  static bool isPbkdf2Hash(String hash) =>
+      hash.startsWith('pbkdf2_sha256\$');
+
+  static String _pbkdf2Sha256(
+    List<int> passwordBytes,
+    List<int> saltBytes,
+    int iterations,
+    int keyLengthBytes,
+  ) {
+    final hmac = Hmac(sha256, passwordBytes);
+    final result = BytesBuilder(copy: false);
+    final blocks = (keyLengthBytes + 31) ~/ 32;
+
+    for (int blockIndex = 1; blockIndex <= blocks; blockIndex++) {
+      final initialInput = <int>[
+        ...saltBytes,
+        (blockIndex >> 24) & 0xff,
+        (blockIndex >> 16) & 0xff,
+        (blockIndex >> 8) & 0xff,
+        blockIndex & 0xff,
+      ];
+      var u = hmac.convert(initialInput).bytes;
+      final t = Uint8List.fromList(u);
+      for (int iter = 2; iter <= iterations; iter++) {
+        u = hmac.convert(u).bytes;
+        for (int j = 0; j < t.length; j++) {
+          t[j] ^= u[j];
+        }
+      }
+      result.add(t);
+    }
+
+    final bytes = result.takeBytes().sublist(0, keyLengthBytes);
+    final sb = StringBuffer();
+    for (final b in bytes) {
+      sb.write(b.toRadixString(16).padLeft(2, '0'));
+    }
+    return sb.toString();
+  }
+
+  /// Constant-time comparison verifying PBKDF2-HMAC-SHA256 hashes (and legacy
+  /// single-round SHA-256 hashes so existing accounts upgrade seamlessly).
+  static bool verifyPasscode(
+    String passcode,
+    String salt,
+    String expectedHash,
+  ) {
+    String actual;
+    if (expectedHash.startsWith('pbkdf2_sha256\$')) {
+      final parts = expectedHash.split('\$');
+      final iterations =
+          parts.length == 3 ? (int.tryParse(parts[1]) ?? pbkdf2Iterations) : pbkdf2Iterations;
+      actual = hashPasscode(passcode, salt, iterations: iterations);
+    } else {
+      final bytes = utf8.encode('$salt:${passcode.trim()}');
+      actual = sha256.convert(bytes).toString();
+    }
+
     if (actual.length != expectedHash.length) return false;
     var diff = 0;
     for (int i = 0; i < actual.length; i++) {

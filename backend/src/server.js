@@ -3,11 +3,67 @@ import cors from 'cors';
 import express from 'express';
 import { createTursoClient, ensureSchema } from './db.js';
 
+const PBKDF2_ITERATIONS = 10000;
+
 function constantTimeEquals(a, b) {
   const bufA = Buffer.from(String(a));
   const bufB = Buffer.from(String(b));
   if (bufA.length !== bufB.length) return false;
   return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export function hashPasscodePbkdf2(secret, salt, iterations = PBKDF2_ITERATIONS) {
+  const derived = crypto
+    .pbkdf2Sync(
+      Buffer.from(String(secret).trim(), 'utf8'),
+      Buffer.from(String(salt), 'utf8'),
+      iterations,
+      32,
+      'sha256',
+    )
+    .toString('hex');
+  return `pbkdf2_sha256$${iterations}$${derived}`;
+}
+
+export function verifyPasscodeHash(secret, salt, expectedHash) {
+  const expected = String(expectedHash ?? '');
+  if (!expected || !salt) return false;
+
+  if (expected.startsWith('pbkdf2_sha256$')) {
+    const parts = expected.split('$');
+    const iterations =
+      parts.length === 3 ? Number.parseInt(parts[1], 10) || PBKDF2_ITERATIONS : PBKDF2_ITERATIONS;
+    const actual = hashPasscodePbkdf2(secret, salt, iterations);
+    return constantTimeEquals(actual, expected);
+  }
+
+  // Legacy single-round salted SHA-256 verification
+  const legacyActual = crypto
+    .createHash('sha256')
+    .update(`${String(salt)}:${String(secret).trim()}`)
+    .digest('hex');
+  return constantTimeEquals(legacyActual, expected);
+}
+
+function sanitizeStoredProfilePayload(rawProfile) {
+  const sanitized = { ...rawProfile };
+  // Never store plaintext secrets inside Turso JSON or relational columns
+  delete sanitized.password;
+  delete sanitized.rawPassword;
+  delete sanitized.pin;
+  delete sanitized.rawPin;
+
+  if (!sanitized.passwordHash && rawProfile.rawPassword) {
+    const salt = crypto.randomBytes(16).toString('base64url');
+    sanitized.passwordSalt = salt;
+    sanitized.passwordHash = hashPasscodePbkdf2(rawProfile.rawPassword, salt);
+  }
+  if (!sanitized.pinHash && rawProfile.rawPin) {
+    const salt = crypto.randomBytes(16).toString('base64url');
+    sanitized.pinSalt = salt;
+    sanitized.pinHash = hashPasscodePbkdf2(rawProfile.rawPin, salt);
+  }
+  return sanitized;
 }
 
 function cleanWorkspaceId(raw) {
@@ -29,19 +85,72 @@ function safeJsonParse(raw) {
   }
 }
 
+function createRateLimiter({ windowMs, maxRequests, message }) {
+  const hits = new Map();
+  return (req, res, next) => {
+    const now = Date.now();
+    const clientIp = String(
+      req.headers['x-forwarded-for']?.split(',')[0]?.trim() ||
+        req.socket?.remoteAddress ||
+        'unknown',
+    );
+    const entry = hits.get(clientIp);
+    if (!entry || now >= entry.resetAt) {
+      hits.set(clientIp, { count: 1, resetAt: now + windowMs });
+      return next();
+    }
+    entry.count += 1;
+    const remaining = Math.max(0, maxRequests - entry.count);
+    res.setHeader('X-RateLimit-Limit', String(maxRequests));
+    res.setHeader('X-RateLimit-Remaining', String(remaining));
+    if (entry.count > maxRequests) {
+      const retryAfterSecs = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSecs));
+      return res.status(429).json({
+        ok: false,
+        error: message,
+        retryAfterSeconds: retryAfterSecs,
+      });
+    }
+    return next();
+  };
+}
+
+async function logSecurityEvent(db, { workspaceId, eventType, actor, detail }) {
+  try {
+    await db.execute({
+      sql: `INSERT INTO meridian_security_logs (workspace_id, event_type, actor, detail, created_at)
+            VALUES (?, ?, ?, ?, ?)`,
+      args: [
+        cleanWorkspaceId(workspaceId),
+        String(eventType),
+        String(actor || 'System').slice(0, 80),
+        String(detail || '').slice(0, 300),
+        new Date().toISOString(),
+      ],
+    });
+  } catch {
+    // Do not break requests if audit logging fails
+  }
+}
+
 export function createApp({
   db = createTursoClient(),
   apiKey = process.env.MERIDIAN_API_KEY ?? '',
   allowedOrigins = process.env.ALLOWED_ORIGINS ?? '*',
+  apiRateLimitMax = Number(process.env.API_RATE_LIMIT_MAX ?? 120),
+  authRateLimitMax = Number(process.env.AUTH_RATE_LIMIT_MAX ?? 15),
 } = {}) {
   const app = express();
   const configuredApiKey = String(apiKey).trim();
 
   app.disable('x-powered-by');
-  app.use((req, res, next) => {
+  app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-XSS-Protection', '0');
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     next();
   });
 
@@ -61,6 +170,19 @@ export function createApp({
     }),
   );
   app.use(express.json({ limit: '2mb' }));
+
+  const generalApiLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: apiRateLimitMax,
+    message: 'API rate limit exceeded. Please wait before retrying.',
+  });
+  const strictAuthLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: authRateLimitMax,
+    message: 'Too many login requests from this IP. Please slow down.',
+  });
+
+  app.use('/api', generalApiLimiter);
 
   const requireApiKey = (req, res, next) => {
     if (!configuredApiKey) return next();
@@ -86,6 +208,7 @@ export function createApp({
       ok: true,
       service: 'Meridian Constructions Reminder Backend',
       database: 'Turso (libSQL)',
+      security: 'PBKDF2-HMAC-SHA256 + Rate Limiting',
       health: '/health',
     });
   });
@@ -127,10 +250,198 @@ export function createApp({
         ok: true,
         workspaceId,
         database: 'turso-libsql',
+        hashAlgorithm: 'pbkdf2_sha256',
         activeReminders: Number(remindersCountRes.rows[0]?.cnt ?? 0),
         profiles: Number(profilesCountRes.rows[0]?.cnt ?? 0),
         timestamp: new Date().toISOString(),
       });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: String(err?.message ?? err) });
+    }
+  });
+
+  // Server-side login endpoint with persistent Turso brute-force rate limiting
+  app.post('/api/auth/login', requireApiKey, strictAuthLimiter, async (req, res) => {
+    try {
+      const workspaceId = cleanWorkspaceId(req.body?.workspaceId);
+      const identifier = String(req.body?.identifier ?? '').trim().toLowerCase();
+      const secret = String(req.body?.secret ?? '');
+      const usePin = req.body?.usePin !== false;
+
+      if (!identifier || !secret) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Enter valid Login ID and Password/PIN.',
+        });
+      }
+
+      const limitKey = `${workspaceId}:${identifier}`;
+      const now = Date.now();
+
+      const limitRes = await db.execute({
+        sql: 'SELECT failed_attempts, lockout_count, lockout_until FROM meridian_login_limits WHERE identifier_key = ?',
+        args: [limitKey],
+      });
+      const limitRow = limitRes.rows[0];
+      let failedAttempts = Number(limitRow?.failed_attempts ?? 0);
+      let lockoutCount = Number(limitRow?.lockout_count ?? 0);
+      const lockoutUntilMs = limitRow?.lockout_until ? Date.parse(String(limitRow.lockout_until)) : 0;
+
+      if (lockoutUntilMs > now) {
+        const retrySecs = Math.max(1, Math.ceil((lockoutUntilMs - now) / 1000));
+        res.setHeader('Retry-After', String(retrySecs));
+        await logSecurityEvent(db, {
+          workspaceId,
+          eventType: 'RATE_LIMIT_BLOCK',
+          actor: identifier,
+          detail: `Blocked login during active Turso lockout (${retrySecs}s remaining).`,
+        });
+        return res.status(429).json({
+          ok: false,
+          lockedOut: true,
+          retryAfterSeconds: retrySecs,
+          error: `Too many failed attempts. Wait ${retrySecs}s before trying again.`,
+        });
+      }
+
+      const profileRes = await db.execute({
+        sql: `SELECT id, username, contact, role, is_active, password_hash, password_salt, pin_hash, pin_salt, payload
+              FROM meridian_profiles
+              WHERE workspace_id = ? AND deleted_at IS NULL AND is_active = 1
+                AND (LOWER(username) = ? OR LOWER(contact) = ?)
+              LIMIT 1`,
+        args: [workspaceId, identifier, identifier],
+      });
+
+      const row = profileRes.rows[0];
+      const payload = row ? safeJsonParse(row.payload) : null;
+      const hashToCheck = usePin
+        ? String(row?.pin_hash || payload?.pinHash || '')
+        : String(row?.password_hash || payload?.passwordHash || '');
+      const saltToUse = usePin
+        ? String(row?.pin_salt || payload?.pinSalt || '')
+        : String(row?.password_salt || payload?.passwordSalt || '');
+
+      const verified = Boolean(
+        row && verifyPasscodeHash(secret, saltToUse, hashToCheck),
+      );
+
+      if (!verified) {
+        failedAttempts += 1;
+        let nextLockoutUntil = null;
+        if (failedAttempts >= 5) {
+          lockoutCount += 1;
+          const lockSecs = lockoutCount >= 3 ? 600 : lockoutCount === 2 ? 120 : 30;
+          nextLockoutUntil = new Date(now + lockSecs * 1000).toISOString();
+          failedAttempts = 0;
+
+          await db.execute({
+            sql: `INSERT INTO meridian_login_limits (identifier_key, failed_attempts, lockout_count, lockout_until, last_attempt_at)
+                  VALUES (?, ?, ?, ?, ?)
+                  ON CONFLICT (identifier_key) DO UPDATE SET
+                    failed_attempts = excluded.failed_attempts,
+                    lockout_count = excluded.lockout_count,
+                    lockout_until = excluded.lockout_until,
+                    last_attempt_at = excluded.last_attempt_at`,
+            args: [limitKey, failedAttempts, lockoutCount, nextLockoutUntil, new Date(now).toISOString()],
+          });
+
+          await logSecurityEvent(db, {
+            workspaceId,
+            eventType: 'LOGIN_LOCKOUT',
+            actor: identifier,
+            detail: `5 failed attempts — locked in Turso for ${lockSecs}s (escalation #${lockoutCount}).`,
+          });
+
+          res.setHeader('Retry-After', String(lockSecs));
+          return res.status(429).json({
+            ok: false,
+            lockedOut: true,
+            retryAfterSeconds: lockSecs,
+            error: `Security Lockout: 5 invalid attempts. Wait ${lockSecs} seconds.`,
+          });
+        }
+
+        await db.execute({
+          sql: `INSERT INTO meridian_login_limits (identifier_key, failed_attempts, lockout_count, lockout_until, last_attempt_at)
+                VALUES (?, ?, ?, NULL, ?)
+                ON CONFLICT (identifier_key) DO UPDATE SET
+                  failed_attempts = excluded.failed_attempts,
+                  last_attempt_at = excluded.last_attempt_at`,
+          args: [limitKey, failedAttempts, lockoutCount, new Date(now).toISOString()],
+        });
+
+        await logSecurityEvent(db, {
+          workspaceId,
+          eventType: 'LOGIN_FAILED',
+          actor: identifier,
+          detail: `Invalid ${usePin ? 'PIN' : 'Password'} attempt (${failedAttempts}/5).`,
+        });
+
+        return res.status(401).json({
+          ok: false,
+          attemptsRemaining: 5 - failedAttempts,
+          error: `Invalid ID or ${usePin ? 'PIN Lock' : 'Password'} (${5 - failedAttempts} attempt(s) left).`,
+        });
+      }
+
+      // Reset rate-limit counter on success
+      await db.execute({
+        sql: 'DELETE FROM meridian_login_limits WHERE identifier_key = ?',
+        args: [limitKey],
+      });
+
+      // Automatically upgrade legacy single-round SHA-256 hash to PBKDF2-HMAC-SHA256
+      if (!hashToCheck.startsWith('pbkdf2_sha256$') && payload) {
+        const newSalt = crypto.randomBytes(16).toString('base64url');
+        const newHash = hashPasscodePbkdf2(secret, newSalt);
+        if (usePin) {
+          payload.pinSalt = newSalt;
+          payload.pinHash = newHash;
+        } else {
+          payload.passwordSalt = newSalt;
+          payload.passwordHash = newHash;
+        }
+        await db.execute({
+          sql: `UPDATE meridian_profiles
+                SET ${usePin ? 'pin_hash = ?, pin_salt = ?' : 'password_hash = ?, password_salt = ?'},
+                    hash_algorithm = 'pbkdf2_sha256',
+                    payload = ?,
+                    updated_at = ?
+                WHERE workspace_id = ? AND id = ?`,
+          args: [newHash, newSalt, JSON.stringify(payload), new Date().toISOString(), workspaceId, row.id],
+        });
+      }
+
+      await logSecurityEvent(db, {
+        workspaceId,
+        eventType: 'LOGIN_SUCCESS',
+        actor: payload?.name ?? identifier,
+        detail: `Verified via server PBKDF2-SHA256 (${usePin ? 'PIN' : 'Password'}).`,
+      });
+
+      return res.json({
+        ok: true,
+        profile: payload,
+      });
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: String(err?.message ?? err) });
+    }
+  });
+
+  // Read security audit logs stored in Turso
+  app.get('/api/security/logs', requireApiKey, async (req, res) => {
+    try {
+      const workspaceId = cleanWorkspaceId(req.query.workspaceId ?? req.query.workspace_id);
+      const result = await db.execute({
+        sql: `SELECT event_type, actor, detail, created_at
+              FROM meridian_security_logs
+              WHERE workspace_id = ?
+              ORDER BY id DESC
+              LIMIT 50`,
+        args: [workspaceId],
+      });
+      res.json({ ok: true, workspaceId, logs: result.rows });
     } catch (err) {
       res.status(500).json({ ok: false, error: String(err?.message ?? err) });
     }
@@ -217,7 +528,7 @@ export function createApp({
     }
   });
 
-  // Sync employee & admin profiles into Turso (hashed credentials only)
+  // Pull & sync employee & admin profiles into Turso (hashed credentials only)
   app.get('/api/profiles', requireApiKey, async (req, res) => {
     try {
       const workspaceId = cleanWorkspaceId(req.query.workspaceId ?? req.query.workspace_id);
@@ -251,6 +562,12 @@ export function createApp({
                 WHERE workspace_id = ? AND id = ?`,
           args: [nowIso, nowIso, workspaceId, delId],
         });
+        await logSecurityEvent(db, {
+          workspaceId,
+          eventType: 'PROFILE_DELETED',
+          actor: delId,
+          detail: 'Employee profile deactivated/deleted in Turso.',
+        });
       }
 
       for (const rawProfile of incoming) {
@@ -266,20 +583,35 @@ export function createApp({
           continue;
         }
 
-        const username = String(rawProfile.username ?? '').trim();
-        const contact = String(rawProfile.contact ?? '').trim();
-        const role = String(rawProfile.role ?? 'normalUser').trim();
-        const isActive = rawProfile.isActive === false ? 0 : 1;
+        const sanitized = sanitizeStoredProfilePayload(rawProfile);
+        const username = String(sanitized.username ?? '').trim();
+        const contact = String(sanitized.contact ?? '').trim();
+        const role = String(sanitized.role ?? 'normalUser').trim();
+        const isActive = sanitized.isActive === false ? 0 : 1;
+        const passwordHash = String(sanitized.passwordHash ?? '');
+        const passwordSalt = String(sanitized.passwordSalt ?? '');
+        const pinHash = String(sanitized.pinHash ?? '');
+        const pinSalt = String(sanitized.pinSalt ?? '');
+        const hashAlgorithm = passwordHash.startsWith('pbkdf2_sha256$')
+          ? 'pbkdf2_sha256'
+          : 'sha256_legacy';
 
         await db.execute({
           sql: `INSERT INTO meridian_profiles
-                  (id, workspace_id, username, contact, role, is_active, payload, updated_at, deleted_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
+                  (id, workspace_id, username, contact, role, is_active,
+                   password_hash, password_salt, pin_hash, pin_salt, hash_algorithm,
+                   payload, updated_at, deleted_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
                 ON CONFLICT (workspace_id, id) DO UPDATE SET
                   username = excluded.username,
                   contact = excluded.contact,
                   role = excluded.role,
                   is_active = excluded.is_active,
+                  password_hash = excluded.password_hash,
+                  password_salt = excluded.password_salt,
+                  pin_hash = excluded.pin_hash,
+                  pin_salt = excluded.pin_salt,
+                  hash_algorithm = excluded.hash_algorithm,
                   payload = excluded.payload,
                   updated_at = excluded.updated_at`,
           args: [
@@ -289,7 +621,12 @@ export function createApp({
             contact,
             role,
             isActive,
-            JSON.stringify(rawProfile),
+            passwordHash,
+            passwordSalt,
+            pinHash,
+            pinSalt,
+            hashAlgorithm,
+            JSON.stringify(sanitized),
             nowIso,
           ],
         });
@@ -381,7 +718,7 @@ if (isDirectEntry) {
       const app = createApp({ db });
       app.listen(port, () => {
         console.log(
-          `Meridian Constructions Reminder Backend listening on port ${port} (Turso/libSQL ready)`,
+          `Meridian Constructions Reminder Backend listening on port ${port} (Turso/libSQL + PBKDF2 + Rate Limiting)`,
         );
       });
     })

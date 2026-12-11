@@ -188,7 +188,10 @@ class _HomeShellState extends State<HomeShell> {
 
         final isWide = MediaQuery.of(context).size.width >= 840;
 
-        return Scaffold(
+        return Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (_) => c.recordUserActivity(),
+          child: Scaffold(
           backgroundColor: MeridianColors.paperCanvas,
           appBar: PreferredSize(
             preferredSize: const Size.fromHeight(64),
@@ -436,6 +439,7 @@ class _HomeShellState extends State<HomeShell> {
                     ),
                   ],
                 ),
+          ),
         );
       },
     );

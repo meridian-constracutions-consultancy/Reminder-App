@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../models/user_profile.dart';
 import '../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
+import '../widgets/app_security_dialog.dart';
 import '../widgets/blueprint_graphics.dart';
 import '../widgets/cloud_sync_dialog.dart';
 import '../widgets/offline_alarm_dialog.dart';
@@ -114,6 +115,15 @@ class HomeOverviewScreen extends StatelessWidget {
                         size: 17,
                       ),
                       label: const Text('Cloud Sync'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          AppSecurityDialog.show(context, controller),
+                      icon: const Icon(
+                        Icons.verified_user_outlined,
+                        size: 17,
+                      ),
+                      label: const Text('App Security'),
                     ),
                     OutlinedButton.icon(
                       onPressed: controller.sendTestNotification,

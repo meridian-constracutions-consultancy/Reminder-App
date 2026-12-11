@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createTursoClient, ensureSchema } from '../src/db.js';
-import { createApp } from '../src/server.js';
+import { createApp, hashPasscodePbkdf2 } from '../src/server.js';
 
 async function startTestServer(apiKey = 'test-meridian-secret') {
   const db = createTursoClient({ url: ':memory:' });
@@ -14,6 +14,7 @@ async function startTestServer(apiKey = 'test-meridian-secret') {
   const baseUrl = `http://127.0.0.1:${addr.port}`;
   return {
     baseUrl,
+    db,
     cleanup: async () => {
       await new Promise((resolve) => server.close(resolve));
       db.close();
@@ -128,6 +129,111 @@ test('enforces API key, syncs reminders with last-write-wins, and syncs/deletes 
     });
     const p2Json = await pSync2.json();
     assert.equal(p2Json.profiles.length, 0);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('stores PBKDF2 password/PIN hashes in DB columns and enforces login rate limits', async () => {
+  const apiKey = 'auth-security-key-456';
+  const { baseUrl, db, cleanup } = await startTestServer(apiKey);
+  try {
+    const headers = {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+    };
+
+    const pwdSalt = 'salt-pwd-1';
+    const pinSalt = 'salt-pin-1';
+    const pwdHash = hashPasscodePbkdf2('Abc@1234', pwdSalt);
+    const pinHash = hashPasscodePbkdf2('5839', pinSalt);
+
+    // Push profile (including accidental plaintext rawPassword to verify stripping)
+    const syncRes = await fetch(`${baseUrl}/api/profiles/sync`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        workspaceId: 'meridian-constructions',
+        profiles: [
+          {
+            id: 'emp-sec-1',
+            name: 'Secure Manager',
+            username: 'secmanager',
+            contact: 'sec@meridian.in',
+            role: 'manager',
+            isActive: true,
+            passwordSalt: pwdSalt,
+            passwordHash: pwdHash,
+            pinSalt: pinSalt,
+            pinHash: pinHash,
+            rawPassword: 'MUST_BE_STRIPPED',
+          },
+        ],
+      }),
+    });
+    assert.equal(syncRes.status, 200);
+
+    // Inspect Turso/libSQL table directly to prove hashed storage & plaintext stripping
+    const rowRes = await db.execute({
+      sql: 'SELECT password_hash, password_salt, pin_hash, pin_salt, hash_algorithm, payload FROM meridian_profiles WHERE id = ?',
+      args: ['emp-sec-1'],
+    });
+    assert.equal(rowRes.rows.length, 1);
+    assert.equal(rowRes.rows[0].password_hash, pwdHash);
+    assert.equal(rowRes.rows[0].pin_hash, pinHash);
+    assert.equal(rowRes.rows[0].hash_algorithm, 'pbkdf2_sha256');
+    assert.equal(String(rowRes.rows[0].payload).includes('MUST_BE_STRIPPED'), false);
+
+    // Valid login via /api/auth/login (password & PIN)
+    const okLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        workspaceId: 'meridian-constructions',
+        identifier: 'secmanager',
+        secret: 'Abc@1234',
+        usePin: false,
+      }),
+    });
+    assert.equal(okLogin.status, 200);
+
+    // Trigger 5 failed attempts -> 5th returns 429 Too Many Requests with Retry-After
+    for (let i = 0; i < 4; i++) {
+      const failRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          workspaceId: 'meridian-constructions',
+          identifier: 'secmanager',
+          secret: '9999',
+          usePin: true,
+        }),
+      });
+      assert.equal(failRes.status, 401);
+    }
+
+    const lockoutRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        workspaceId: 'meridian-constructions',
+        identifier: 'secmanager',
+        secret: '9999',
+        usePin: true,
+      }),
+    });
+    assert.equal(lockoutRes.status, 429);
+    const lockJson = await lockoutRes.json();
+    assert.equal(lockJson.lockedOut, true);
+    assert.ok(Number(lockoutRes.headers.get('retry-after')) >= 25);
+
+    // Audit log recorded login + failures + lockout
+    const logsRes = await fetch(`${baseUrl}/api/security/logs?workspaceId=meridian-constructions`, {
+      headers,
+    });
+    assert.equal(logsRes.status, 200);
+    const logsJson = await logsRes.json();
+    assert.ok(logsJson.logs.some((l) => l.event_type === 'LOGIN_LOCKOUT'));
   } finally {
     await cleanup();
   }
