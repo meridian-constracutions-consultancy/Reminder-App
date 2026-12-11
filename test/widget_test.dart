@@ -1,7 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:meridian_reminder/main.dart';
 import 'package:meridian_reminder/models/reminder_rule.dart';
+import 'package:meridian_reminder/models/sync_config.dart';
 import 'package:meridian_reminder/models/tender_item.dart';
 import 'package:meridian_reminder/models/user_profile.dart';
 import 'package:meridian_reminder/services/cloud_sync_service.dart';
@@ -739,6 +744,95 @@ void main() {
 
       expect(find.text('Employees (0)'), findsOneWidget);
       expect(find.text('Ravi Engineer'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+    });
+
+    test('CloudSyncService syncs reminders and profiles with Render + Turso API',
+        () async {
+      final mockClient = MockClient((req) async {
+        expect(req.headers['x-api-key'], 'render-secret-key');
+        if (req.url.path == '/api/sync/status') {
+          return http.Response(
+            jsonEncode({
+              'ok': true,
+              'activeReminders': 1,
+              'profiles': 2,
+            }),
+            200,
+          );
+        }
+        if (req.url.path == '/api/reminders/sync') {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({
+              'ok': true,
+              'pushedCount': (body['items'] as List).length,
+              'items': body['items'],
+            }),
+            200,
+          );
+        }
+        if (req.url.path == '/api/profiles/sync') {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({'ok': true, 'profiles': body['profiles']}),
+            200,
+          );
+        }
+        return http.Response('Not found', 404);
+      });
+
+      final service = CloudSyncService(client: mockClient);
+      const cfg = SyncConfig(
+        supabaseUrl: 'https://meridian-reminder-backend.onrender.com',
+        supabaseAnonKey: 'render-secret-key',
+        workspaceId: 'meridian-constructions',
+      );
+
+      final probe = await service.testConnection(cfg);
+      expect(probe.ok, isTrue);
+      expect(probe.message, contains('Render + Turso'));
+
+      final item = TenderItem(
+        id: 't-turso-1',
+        title: 'Turso Sync Test',
+        dueDateTime: DateTime(2026, 12, 22, 17, 0),
+        reminders: const [],
+        createdAt: DateTime(2026, 12, 10),
+        updatedAt: DateTime(2026, 12, 10),
+      );
+      final syncRes = await service.sync([item], cfg);
+      expect(syncRes.success, isTrue);
+      expect(syncRes.pushedCount, 1);
+      expect(syncRes.mergedItems.single.id, 't-turso-1');
+    });
+
+    testWidgets('Cloud Sync dialog opens from Home cleanly', (tester) async {
+      tester.view.physicalSize = const Size(1280, 860);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferences.setMockInitialValues({});
+      final controller = AppController(enablePlatformServices: false);
+      await tester.runAsync(
+        () => controller.initialize(autoAuthenticateForTest: true),
+      );
+
+      await tester.pumpWidget(MeridianReminderApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Cloud Sync'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Cloud Sync (Render + Turso)'), findsOneWidget);
+      expect(find.text('Render Backend URL (HTTPS) *'), findsOneWidget);
+      expect(find.text('Save & Sync Now'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
 
       await tester.pumpWidget(const SizedBox.shrink());
       controller.dispose();

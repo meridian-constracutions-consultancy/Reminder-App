@@ -1,0 +1,20 @@
+{
+  "name": "meridian-reminder-backend",
+  "version": "1.0.0",
+  "description": "Meridian Constructions Reminder App backend API for Render backed by Turso (libSQL).",
+  "main": "src/server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.14.0",
+    "cors": "^2.8.5",
+    "express": "^4.21.2"
+  }
+}

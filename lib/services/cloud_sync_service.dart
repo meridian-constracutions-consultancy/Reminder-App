@@ -3,6 +3,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/sync_config.dart';
 import '../models/tender_item.dart';
+import '../models/user_profile.dart';
 import 'security_service.dart';
 
 class CloudSyncResult {
@@ -26,43 +27,21 @@ class CloudSyncService {
 
   CloudSyncService({http.Client? client}) : _client = client ?? http.Client();
 
-  static const String supabaseSetupSql = '''
--- Run this once in your Supabase SQL Editor to enable PC <-> Mobile sync:
-create table if not exists public.meridian_reminders (
-  id text primary key,
-  workspace_id text not null,
-  payload jsonb not null,
-  updated_at timestamptz not null,
-  deleted_at timestamptz
-);
-
-create index if not exists idx_meridian_workspace
-  on public.meridian_reminders (workspace_id, updated_at desc);
-
-alter table public.meridian_reminders enable row level security;
-
--- Workspace-keyed policy for company devices (replace or tighten with Auth if desired)
-create policy "Meridian workspace sync"
-  on public.meridian_reminders
-  for all
-  using (true)
-  with check (true);
-''';
-
   String _normalizedUrl(String raw) {
     var trimmed = raw.trim();
-    if (trimmed.endsWith('/')) {
+    while (trimmed.endsWith('/')) {
       trimmed = trimmed.substring(0, trimmed.length - 1);
     }
     return trimmed;
   }
 
-  Map<String, String> _headers(SyncConfig config, {bool upsert = false}) {
+  Map<String, String> _headers(SyncConfig config) {
+    final token = config.apiKey;
     return {
-      'apikey': config.supabaseAnonKey.trim(),
-      'Authorization': 'Bearer ${config.supabaseAnonKey.trim()}',
+      'x-api-key': token,
+      'apikey': token,
+      'Authorization': 'Bearer $token',
       'Content-Type': 'application/json',
-      if (upsert) 'Prefer': 'resolution=merge-duplicates,return=minimal',
     };
   }
 
@@ -70,27 +49,42 @@ create policy "Meridian workspace sync"
     if (!config.isConfigured) {
       return (
         ok: false,
-        message: 'Enter Supabase URL, Anon Key, and Workspace ID first.'
+        message: 'Enter Render Backend URL, API Key, and Workspace ID first.'
       );
     }
-    final endpointCheck = SecurityService.validateApiEndpoint(config.supabaseUrl);
+    final endpointCheck = SecurityService.validateApiEndpoint(config.backendUrl);
     if (!endpointCheck.isSafe) {
       return (ok: false, message: 'API Security Block: ${endpointCheck.reason}');
     }
+
     try {
-      final base = _normalizedUrl(config.supabaseUrl);
-      final uri = Uri.parse(
-        '$base/rest/v1/meridian_reminders?select=id&limit=1',
-      );
+      final base = _normalizedUrl(config.backendUrl);
+      final workspace = Uri.encodeQueryComponent(config.workspaceId.trim());
+      final statusUri = Uri.parse('$base/api/sync/status?workspaceId=$workspace');
       final res = await _client
-          .get(uri, headers: _headers(config))
-          .timeout(const Duration(seconds: 12));
+          .get(statusUri, headers: _headers(config))
+          .timeout(const Duration(seconds: 20));
+
       if (res.statusCode >= 200 && res.statusCode < 300) {
-        return (ok: true, message: 'Connected to Supabase cloud workspace.');
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map<String, dynamic> && decoded['ok'] == true) {
+          final activeCount = decoded['activeReminders'] ?? 0;
+          final profilesCount = decoded['profiles'] ?? 0;
+          return (
+            ok: true,
+            message:
+                'Connected to Render + Turso ($activeCount active reminders, $profilesCount profiles).'
+          );
+        }
+        return (ok: true, message: 'Connected to Render + Turso backend.');
+      }
+
+      if (res.statusCode == 401) {
+        return (ok: false, message: 'Unauthorized: Check your Render MERIDIAN_API_KEY.');
       }
       return (
         ok: false,
-        message: 'Supabase responded ${res.statusCode}: ${res.body}'
+        message: 'Backend responded ${res.statusCode}: ${res.body}'
       );
     } catch (e) {
       return (ok: false, message: 'Connection failed: $e');
@@ -125,12 +119,12 @@ create policy "Meridian workspace sync"
     if (!config.isConfigured) {
       return CloudSyncResult(
         success: false,
-        message: 'Cloud sync not configured.',
+        message: 'Render cloud sync not configured.',
         mergedItems: localItems,
       );
     }
 
-    final endpointCheck = SecurityService.validateApiEndpoint(config.supabaseUrl);
+    final endpointCheck = SecurityService.validateApiEndpoint(config.backendUrl);
     if (!endpointCheck.isSafe) {
       return CloudSyncResult(
         success: false,
@@ -139,82 +133,48 @@ create policy "Meridian workspace sync"
       );
     }
 
-    final base = _normalizedUrl(config.supabaseUrl);
-    final workspace = Uri.encodeQueryComponent(config.workspaceId.trim());
-
+    final base = _normalizedUrl(config.backendUrl);
     try {
-      // 1. Pull all records for this company workspace
-      final pullUri = Uri.parse(
-        '$base/rest/v1/meridian_reminders?workspace_id=eq.$workspace&select=id,payload,updated_at,deleted_at',
-      );
-      final pullRes = await _client
-          .get(pullUri, headers: _headers(config))
-          .timeout(const Duration(seconds: 15));
+      final syncUri = Uri.parse('$base/api/reminders/sync');
+      final res = await _client
+          .post(
+            syncUri,
+            headers: _headers(config),
+            body: jsonEncode({
+              'workspaceId': config.workspaceId.trim(),
+              'items': localItems.map((e) => e.toJson()).toList(),
+            }),
+          )
+          .timeout(const Duration(seconds: 25));
 
-      if (pullRes.statusCode < 200 || pullRes.statusCode >= 300) {
+      if (res.statusCode < 200 || res.statusCode >= 300) {
         return CloudSyncResult(
           success: false,
-          message: 'Cloud pull failed (${pullRes.statusCode}): ${pullRes.body}',
+          message: 'Turso sync failed (${res.statusCode}): ${res.body}',
           mergedItems: localItems,
         );
       }
 
-      final rows = jsonDecode(pullRes.body) as List<dynamic>;
+      final decoded = jsonDecode(res.body);
+      final rawItems = decoded is Map<String, dynamic> && decoded['items'] is List
+          ? decoded['items'] as List<dynamic>
+          : const <dynamic>[];
+      final pushedCount = decoded is Map<String, dynamic>
+          ? (decoded['pushedCount'] as num?)?.toInt() ?? 0
+          : 0;
+
       final remoteItems = <TenderItem>[];
-      final remoteById = <String, TenderItem>{};
-
-      for (final row in rows.whereType<Map<String, dynamic>>()) {
-        final payload = row['payload'];
-        if (payload is Map<String, dynamic>) {
-          final item = TenderItem.fromJson(payload);
-          remoteItems.add(item);
-          remoteById[item.id] = item;
-        }
+      for (final raw in rawItems.whereType<Map<String, dynamic>>()) {
+        remoteItems.add(TenderItem.fromJson(raw));
       }
 
-      // 2. Merge local + remote
       final merged = mergeItems(localItems, remoteItems);
-
-      // 3. Push items that are newer locally or missing remotely
-      final toPush = merged.where((item) {
-        final remote = remoteById[item.id];
-        return remote == null || item.updatedAt.isAfter(remote.updatedAt);
-      }).toList();
-
-      if (toPush.isNotEmpty) {
-        final pushUri = Uri.parse('$base/rest/v1/meridian_reminders');
-        final body = jsonEncode(
-          toPush
-              .map((item) => {
-                    'id': item.id,
-                    'workspace_id': config.workspaceId.trim(),
-                    'payload': item.toJson(),
-                    'updated_at': item.updatedAt.toUtc().toIso8601String(),
-                    'deleted_at': item.deletedAt?.toUtc().toIso8601String(),
-                  })
-              .toList(),
-        );
-
-        final pushRes = await _client
-            .post(pushUri, headers: _headers(config, upsert: true), body: body)
-            .timeout(const Duration(seconds: 15));
-
-        if (pushRes.statusCode < 200 || pushRes.statusCode >= 300) {
-          return CloudSyncResult(
-            success: false,
-            message:
-                'Cloud push failed (${pushRes.statusCode}): ${pushRes.body}',
-            mergedItems: merged,
-          );
-        }
-      }
-
       return CloudSyncResult(
         success: true,
         message:
-            'Synced ${merged.where((e) => !e.isDeleted).length} active items (${toPush.length} pushed, ${remoteItems.length} fetched).',
+            'Synced ${merged.where((e) => !e.isDeleted).length} active reminders with Turso ($pushedCount pushed, ${remoteItems.length} total).',
         mergedItems: merged,
-        pushedCount: toPush.length,
+        pushedCount: pushedCount,
         pulledCount: remoteItems.length,
       );
     } catch (e) {
@@ -223,6 +183,68 @@ create policy "Meridian workspace sync"
         message: 'Cloud sync error: $e',
         mergedItems: localItems,
       );
+    }
+  }
+
+  /// Syncs Admin, Manager, and Employee profiles with Render + Turso.
+  Future<({bool ok, List<UserProfile> profiles, String message})> syncProfiles({
+    required List<UserProfile> localProfiles,
+    required SyncConfig config,
+    List<String> deletedIds = const [],
+  }) async {
+    if (!config.isConfigured) {
+      return (ok: false, profiles: localProfiles, message: 'Not configured.');
+    }
+    final endpointCheck = SecurityService.validateApiEndpoint(config.backendUrl);
+    if (!endpointCheck.isSafe) {
+      return (
+        ok: false,
+        profiles: localProfiles,
+        message: 'API Security Block: ${endpointCheck.reason}',
+      );
+    }
+
+    try {
+      final base = _normalizedUrl(config.backendUrl);
+      final res = await _client
+          .post(
+            Uri.parse('$base/api/profiles/sync'),
+            headers: _headers(config),
+            body: jsonEncode({
+              'workspaceId': config.workspaceId.trim(),
+              'profiles': localProfiles.map((u) => u.toJson()).toList(),
+              'deletedIds': deletedIds,
+            }),
+          )
+          .timeout(const Duration(seconds: 25));
+
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        return (
+          ok: false,
+          profiles: localProfiles,
+          message: 'Profile sync failed (${res.statusCode}): ${res.body}',
+        );
+      }
+
+      final decoded = jsonDecode(res.body);
+      final rawList =
+          decoded is Map<String, dynamic> && decoded['profiles'] is List
+              ? decoded['profiles'] as List<dynamic>
+              : const <dynamic>[];
+      final synced = rawList
+          .whereType<Map<String, dynamic>>()
+          .map(UserProfile.fromJson)
+          .toList();
+
+      return (
+        ok: true,
+        profiles: synced.isEmpty && localProfiles.isNotEmpty
+            ? localProfiles
+            : synced,
+        message: 'Synced ${synced.length} profile(s) with Turso.',
+      );
+    } catch (e) {
+      return (ok: false, profiles: localProfiles, message: 'Profile sync error: $e');
     }
   }
 }

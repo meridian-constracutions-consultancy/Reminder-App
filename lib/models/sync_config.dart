@@ -1,4 +1,9 @@
 class SyncConfig {
+  static const String _envBackendUrl =
+      String.fromEnvironment('MERIDIAN_API_URL', defaultValue: '');
+  static const String _envApiKey =
+      String.fromEnvironment('MERIDIAN_API_KEY', defaultValue: '');
+
   final String supabaseUrl;
   final String supabaseAnonKey;
   final String workspaceId;
@@ -9,8 +14,8 @@ class SyncConfig {
   final bool minimizeToTrayOnClose;
 
   const SyncConfig({
-    this.supabaseUrl = '',
-    this.supabaseAnonKey = '',
+    this.supabaseUrl = _envBackendUrl,
+    this.supabaseAnonKey = _envApiKey,
     this.workspaceId = 'meridian-constructions',
     this.autoSync = true,
     this.defaultNotifyHour = 9,
@@ -18,6 +23,9 @@ class SyncConfig {
     this.lastSyncedAt,
     this.minimizeToTrayOnClose = true,
   });
+
+  String get backendUrl => supabaseUrl.trim();
+  String get apiKey => supabaseAnonKey.trim();
 
   bool get isConfigured =>
       supabaseUrl.trim().isNotEmpty &&

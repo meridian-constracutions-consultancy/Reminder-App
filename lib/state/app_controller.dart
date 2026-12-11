@@ -37,6 +37,7 @@ class AppController extends ChangeNotifier {
   SyncConfig _syncConfig = const SyncConfig();
 
   List<UserProfile> _userProfiles = [];
+  final List<String> _deletedProfileIds = [];
   UserProfile? _currentUser;
   String? _lastUserId;
   int _failedLoginAttempts = 0;
@@ -570,6 +571,9 @@ class AppController extends ChangeNotifier {
     _userProfiles = [..._userProfiles, created];
     await _storage.saveUserProfiles(_userProfiles);
     notifyListeners();
+    if (_syncConfig.isConfigured && _syncConfig.autoSync) {
+      unawaited(syncNow());
+    }
     return (ok: true, message: 'Created ${created.name} (${role.label}).');
   }
 
@@ -658,8 +662,12 @@ class AppController extends ChangeNotifier {
     }
     final removedName = _userProfiles[idx].name;
     _userProfiles.removeAt(idx);
+    _deletedProfileIds.add(userId);
     await _storage.saveUserProfiles(_userProfiles);
     notifyListeners();
+    if (_syncConfig.isConfigured && _syncConfig.autoSync) {
+      unawaited(syncNow());
+    }
     return (ok: true, message: 'Removed user $removedName.');
   }
 
@@ -897,11 +905,33 @@ class AppController extends ChangeNotifier {
     }
 
     _isSyncing = true;
-    _syncStatusMessage = 'Syncing with Meridian cloud...';
+    _syncStatusMessage = 'Syncing with Render + Turso...';
     notifyListeners();
 
     final result = await _cloudSync.sync(_allItems, _syncConfig);
     _allItems = result.mergedItems;
+
+    if (result.success && _userProfiles.isNotEmpty) {
+      final profileSync = await _cloudSync.syncProfiles(
+        localProfiles: _userProfiles,
+        config: _syncConfig,
+        deletedIds: List<String>.from(_deletedProfileIds),
+      );
+      if (profileSync.ok) {
+        _deletedProfileIds.clear();
+        _userProfiles = profileSync.profiles;
+        await _storage.saveUserProfiles(_userProfiles);
+        if (_currentUser != null) {
+          for (final u in _userProfiles) {
+            if (u.id == _currentUser!.id) {
+              _currentUser = u;
+              break;
+            }
+          }
+        }
+      }
+    }
+
     _lastSyncOk = result.success;
     _syncStatusMessage = result.message;
 
