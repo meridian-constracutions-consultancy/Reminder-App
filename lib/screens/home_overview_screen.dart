@@ -4,7 +4,6 @@ import 'package:intl/intl.dart';
 import '../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/blueprint_graphics.dart';
-import '../widgets/employee_directory_panel.dart';
 
 class HomeOverviewScreen extends StatelessWidget {
   final AppController controller;
@@ -118,13 +117,6 @@ class HomeOverviewScreen extends StatelessWidget {
                 );
               },
             ),
-          ),
-        ),
-        const SizedBox(height: 18),
-        AnimatedReveal(
-          index: 1,
-          child: EmployeeDirectoryPanel(
-            controller: controller,
           ),
         ),
         if (controller.visibleItems.isEmpty) ...[
