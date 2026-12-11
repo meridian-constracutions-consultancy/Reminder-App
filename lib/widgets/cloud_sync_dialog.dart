@@ -287,10 +287,14 @@ class _CloudSyncDialogState extends State<CloudSyncDialog> {
                       decoration: InputDecoration(
                         labelText: _directTursoMode
                             ? 'Turso Auth Token (TURSO_AUTH_TOKEN) *'
-                            : 'Render MERIDIAN_API_KEY *',
+                            : (cfg.allowOpenSameOrigin
+                                ? 'Render MERIDIAN_API_KEY (Optional — Auto-Connected)'
+                                : 'Render MERIDIAN_API_KEY *'),
                         hintText: _directTursoMode
                             ? 'Paste your Turso Read & Write database token'
-                            : 'Enter API secret configured on Render',
+                            : (cfg.allowOpenSameOrigin
+                                ? 'Leave blank unless you set MERIDIAN_API_KEY on Render'
+                                : 'Enter API secret configured on Render'),
                         prefixIcon: const Icon(Icons.vpn_key_outlined),
                         suffixIcon: IconButton(
                           onPressed: () =>

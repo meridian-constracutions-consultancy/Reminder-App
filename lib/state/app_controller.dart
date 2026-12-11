@@ -1111,6 +1111,7 @@ class AppController extends ChangeNotifier {
 
     final result = await _cloudSync.sync(_allItems, _syncConfig);
     _allItems = result.mergedItems;
+    var finalResult = result;
 
     if (result.success) {
       final profileSync = await _cloudSync.syncProfiles(
@@ -1130,13 +1131,23 @@ class AppController extends ChangeNotifier {
             }
           }
         }
+        final activeRemindersCount =
+            _allItems.where((e) => !e.isDeleted).length;
+        finalResult = CloudSyncResult(
+          success: true,
+          message:
+              'Synced $activeRemindersCount active reminder(s) & ${_userProfiles.length} profile(s) with Turso.',
+          mergedItems: _allItems,
+          pushedCount: result.pushedCount,
+          pulledCount: result.pulledCount,
+        );
       }
     }
 
-    _lastSyncOk = result.success;
-    _syncStatusMessage = result.message;
+    _lastSyncOk = finalResult.success;
+    _syncStatusMessage = finalResult.message;
 
-    if (result.success) {
+    if (finalResult.success) {
       _syncConfig = _syncConfig.copyWith(lastSyncedAt: DateTime.now());
       await _storage.saveSyncConfig(_syncConfig);
       await _persistAndReschedule();
@@ -1144,7 +1155,7 @@ class AppController extends ChangeNotifier {
 
     _isSyncing = false;
     notifyListeners();
-    return result;
+    return finalResult;
   }
 
   Future<void> sendTestNotification({

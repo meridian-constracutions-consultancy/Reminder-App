@@ -231,8 +231,16 @@ class HomeOverviewScreen extends StatelessWidget {
             );
           },
         ),
+        const SizedBox(height: 18),
+        AnimatedReveal(
+          index: 4,
+          child: _EmployeeDirectorySection(
+            controller: controller,
+            onCreateProfile: onCreateProfile,
+          ),
+        ),
         if (controller.visibleItems.isEmpty) ...[
-          const SizedBox(height: 24),
+          const SizedBox(height: 18),
           DraftingEmptyState(
             title: 'Your Meridian Reminder Desk is Ready',
             subtitle:
@@ -244,14 +252,6 @@ class HomeOverviewScreen extends StatelessWidget {
             ),
           ),
         ],
-        const SizedBox(height: 24),
-        AnimatedReveal(
-          index: 4,
-          child: _EmployeeDirectorySection(
-            controller: controller,
-            onCreateProfile: onCreateProfile,
-          ),
-        ),
       ],
     );
   }
