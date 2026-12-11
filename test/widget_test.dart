@@ -548,8 +548,9 @@ void main() {
       await tester.pumpWidget(MeridianReminderApp(controller: controller));
       await tester.pumpAndSettle();
 
-      // 4 navigation tabs (Home, Dashboard, Reminder ALL list, Calendar) and clean Home toolbar
+      // 5 navigation tabs (Home, Employee, Dashboard, Reminder ALL list, Calendar) and clean Home toolbar
       expect(find.text('Home'), findsOneWidget);
+      expect(find.text('Employee'), findsOneWidget);
       expect(find.text('Dashboard'), findsWidgets);
       expect(find.text('Reminder ALL list'), findsWidgets);
       expect(find.text('Calendar'), findsWidgets);
@@ -688,32 +689,16 @@ void main() {
       await tester.pumpWidget(MeridianReminderApp(controller: controller));
       await tester.pumpAndSettle();
 
-      final homeScrollable = find
-          .descendant(
-            of: find.byType(ListView),
-            matching: find.byWidgetPredicate(
-              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-            ),
-          )
-          .first;
-      await tester.scrollUntilVisible(
-        find.text('Employees (1)'),
-        200,
-        scrollable: homeScrollable,
-      );
+      // Open Employee section from left sidebar directly below Home
+      await tester.tap(find.text('Employee'));
       await tester.pumpAndSettle();
+      expect(find.text('Employee Profiles'), findsOneWidget);
       expect(find.text('Employees (1)'), findsOneWidget);
       expect(find.text('Ravi Engineer'), findsOneWidget);
       expect(find.text('ravi'), findsOneWidget);
       expect(find.text('ravi@meridian.in'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('Delete'),
-        150,
-        scrollable: homeScrollable,
-      );
       expect(find.text('Delete'), findsOneWidget);
 
-      await tester.ensureVisible(find.text('Delete'));
       await tester.tap(find.text('Delete'));
       await tester.pumpAndSettle();
 

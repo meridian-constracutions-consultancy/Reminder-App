@@ -11,6 +11,7 @@ import '../widgets/security_users_dialog.dart';
 import '../widgets/tender_form_sheet.dart';
 import 'calendar_screen.dart';
 import 'dashboard_screen.dart';
+import 'employees_screen.dart';
 import 'home_overview_screen.dart';
 import 'profile_login_screen.dart';
 import 'tenders_screen.dart';
@@ -89,7 +90,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               Navigator.of(context).pop();
               widget.controller.clearPendingPopupAlert();
               widget.controller.selectTender(alert.tenderId);
-              setState(() => _tabIndex = 2);
+              setState(() => _tabIndex = 3);
             },
             onSnoozeOneHour: () {
               Navigator.of(context).pop();
@@ -145,7 +146,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _openTenderInRegistry(TenderItem item) {
     widget.controller.selectTender(item.id);
-    setState(() => _tabIndex = 2);
+    setState(() => _tabIndex = 3);
   }
 
   @override
@@ -175,16 +176,23 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             onCreateProfile: c.canManageUsers
                 ? () => CreateProfileDialog.show(context, c)
                 : null,
-            onOpenDashboard: () => setState(() => _tabIndex = 1),
-            onOpenAllList: () => setState(() => _tabIndex = 2),
-            onOpenCalendar: () => setState(() => _tabIndex = 3),
+            onOpenDashboard: () => setState(() => _tabIndex = 2),
+            onOpenAllList: () => setState(() => _tabIndex = 3),
+            onOpenCalendar: () => setState(() => _tabIndex = 4),
+          ),
+          EmployeesScreen(
+            key: const ValueKey('employees'),
+            controller: c,
+            onCreateProfile: c.canManageUsers
+                ? () => CreateProfileDialog.show(context, c)
+                : null,
           ),
           DashboardScreen(
             key: const ValueKey('dashboard'),
             controller: c,
             onAddTender: () => _openTenderForm(),
             onOpenTender: _openTenderInRegistry,
-            onViewAllTenders: () => setState(() => _tabIndex = 2),
+            onViewAllTenders: () => setState(() => _tabIndex = 3),
           ),
           TendersScreen(
             key: const ValueKey('all_list'),
@@ -371,6 +379,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                         label: Text('Home'),
                       ),
                       NavigationRailDestination(
+                        icon: Icon(Icons.badge_outlined),
+                        selectedIcon: Icon(Icons.badge_rounded),
+                        label: Text('Employee'),
+                      ),
+                      NavigationRailDestination(
                         icon: Icon(Icons.dashboard_outlined),
                         selectedIcon: Icon(Icons.dashboard_rounded),
                         label: Text('Dashboard'),
@@ -426,6 +439,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                         color: MeridianColors.navyDeep,
                       ),
                       label: 'Home',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.badge_outlined),
+                      selectedIcon: Icon(
+                        Icons.badge_rounded,
+                        color: MeridianColors.navyDeep,
+                      ),
+                      label: 'Employee',
                     ),
                     NavigationDestination(
                       icon: Icon(Icons.dashboard_outlined),
