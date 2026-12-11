@@ -280,34 +280,32 @@ class SecurityService {
     if (raw.length < 7) {
       return (
         valid: false,
-        reason:
-            'Password must be at least 7 characters (e.g., Abc@123).',
+        reason: 'Password must be at least 7 characters.',
       );
     }
     if (!RegExp(r'^[A-Z]').hasMatch(raw)) {
       return (
         valid: false,
-        reason:
-            'First character of password must be a Capital letter (e.g., Abc@123).',
+        reason: 'First character of password must be a Capital letter.',
       );
     }
     if (!RegExp(r'[a-z]').hasMatch(raw)) {
       return (
         valid: false,
-        reason: 'Password must include lowercase letters (e.g., Abc@123).',
+        reason: 'Password must include lowercase letters.',
       );
     }
     if (!RegExp(r'''[!@#$%^&*(),.?":{}|<>_\-+=\[\]\\\/~`]''').hasMatch(raw)) {
       return (
         valid: false,
         reason:
-            'Password must include at least one special character (e.g., @, #, \$, !).',
+            'Password must include at least one special character.',
       );
     }
     if (!RegExp(r'[0-9]').hasMatch(raw)) {
       return (
         valid: false,
-        reason: 'Password must include at least one number (e.g., Abc@123).',
+        reason: 'Password must include at least one number.',
       );
     }
     return (valid: true, reason: 'Strong password');

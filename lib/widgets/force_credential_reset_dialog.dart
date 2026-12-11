@@ -146,7 +146,7 @@ class _ForceCredentialResetDialogState
             ),
             const SizedBox(height: 5),
             const Text(
-              'Start with Capital letter + lowercase + special char + number (e.g., Abc@123)',
+              'Enter valid strong password',
               style: TextStyle(fontSize: 11, color: MeridianColors.inkMuted),
             ),
             const SizedBox(height: 12),

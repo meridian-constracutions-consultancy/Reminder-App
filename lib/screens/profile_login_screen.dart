@@ -255,7 +255,7 @@ class _ProfileLoginScreenState extends State<ProfileLoginScreen> {
         ),
         const SizedBox(height: 5),
         const Text(
-          'Rule: Start with Capital letter + lowercase + special char + number (e.g., Abc@123)',
+          'Enter valid strong password',
           style: TextStyle(fontSize: 11, color: MeridianColors.inkMuted),
         ),
         const SizedBox(height: 11),

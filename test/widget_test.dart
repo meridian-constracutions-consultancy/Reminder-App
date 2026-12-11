@@ -387,9 +387,11 @@ void main() {
       await tester.pumpWidget(MeridianReminderApp(controller: controller));
       await tester.pumpAndSettle();
 
-      // Shows first-time Admin registration (no starter PINs shown)
+      // Shows first-time Admin registration (no starter PINs or sample passwords shown)
       expect(find.text('FIRST-TIME ADMIN PROFILE SETUP'), findsOneWidget);
+      expect(find.text('Enter valid strong password'), findsOneWidget);
       expect(find.textContaining('Starter PINs'), findsNothing);
+      expect(find.textContaining('Abc@123'), findsNothing);
 
       await tester.enterText(
         find.widgetWithText(TextField, 'Enter Name *'),
