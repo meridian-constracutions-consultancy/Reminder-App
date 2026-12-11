@@ -142,6 +142,7 @@ class NotificationService {
         final notifOk =
             await androidPlugin?.requestNotificationsPermission() ?? true;
         await androidPlugin?.requestExactAlarmsPermission();
+        await androidPlugin?.requestFullScreenIntentPermission();
         _permissionsGranted = notifOk;
         return notifOk;
       }

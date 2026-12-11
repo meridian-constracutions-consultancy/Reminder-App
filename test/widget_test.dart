@@ -548,12 +548,15 @@ void main() {
       await tester.pumpWidget(MeridianReminderApp(controller: controller));
       await tester.pumpAndSettle();
 
-      // 4 navigation tabs (Home, Dashboard, Reminder ALL list, Calendar) and no Load Sample Data button
+      // 4 navigation tabs (Home, Dashboard, Reminder ALL list, Calendar) and clean Home toolbar
       expect(find.text('Home'), findsOneWidget);
       expect(find.text('Dashboard'), findsWidgets);
       expect(find.text('Reminder ALL list'), findsWidgets);
       expect(find.text('Calendar'), findsWidgets);
-      expect(find.text('Offline Alarm'), findsOneWidget);
+      expect(find.text('Offline Alarm'), findsNothing);
+      expect(find.text('Cloud Sync'), findsNothing);
+      expect(find.text('App Security'), findsNothing);
+      expect(find.text('Test Pop-up'), findsNothing);
       expect(find.text('Load Sample Data'), findsNothing);
       expect(find.text('Alerts'), findsNothing);
       expect(find.text('Cloud & App'), findsNothing);
@@ -649,40 +652,14 @@ void main() {
       controller.dispose();
     });
 
-    testWidgets('Offline Alarm setup reports armed count and opens cleanly',
-        (tester) async {
-      tester.view.physicalSize = const Size(1280, 860);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-
+    test('Offline Alarm status reports armed offline alarm slots', () async {
       SharedPreferences.setMockInitialValues({});
       final controller = AppController(enablePlatformServices: false);
-      await tester.runAsync(() async {
-        await controller.initialize(autoAuthenticateForTest: true);
-        await controller.loadSampleConstructionTenders();
-      });
+      await controller.initialize(autoAuthenticateForTest: true);
+      await controller.loadSampleConstructionTenders();
 
-      final status = await tester.runAsync(controller.getOfflineAlarmStatus);
-      expect(status, isNotNull);
-      expect(status!.pendingOfflineCount, greaterThan(0));
-
-      await tester.pumpWidget(MeridianReminderApp(controller: controller));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Offline Alarm'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Offline Alarm & Background Setup'), findsOneWidget);
-      expect(
-        find.text('${status.pendingOfflineCount} offline alarm slot(s) armed'),
-        findsOneWidget,
-      );
-
-      await tester.tap(find.text('Done'));
-      await tester.pumpAndSettle();
-
-      await tester.pumpWidget(const SizedBox.shrink());
+      final status = await controller.getOfflineAlarmStatus();
+      expect(status.pendingOfflineCount, greaterThan(0));
       controller.dispose();
     });
 
@@ -850,62 +827,20 @@ void main() {
       expect(directProbe.message, contains('Connected directly to Turso DB'));
     });
 
-    testWidgets('Cloud Sync dialog opens from Home cleanly', (tester) async {
-      tester.view.physicalSize = const Size(1280, 860);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-
+    test('Persistent login rate limit locks out and auto-lock settings persist',
+        () async {
       SharedPreferences.setMockInitialValues({});
       final controller = AppController(enablePlatformServices: false);
-      await tester.runAsync(
-        () => controller.initialize(autoAuthenticateForTest: true),
-      );
+      await controller.initialize(autoAuthenticateForTest: true);
+      await controller.setAutoLockMinutes(5);
+      expect(controller.autoLockMinutes, 5);
 
-      await tester.pumpWidget(MeridianReminderApp(controller: controller));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Cloud Sync'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Cloud Sync (Render + Turso)'), findsOneWidget);
-      expect(find.text('Render Backend URL (HTTPS) *'), findsOneWidget);
-      await tester.tap(find.text('Direct Turso Database (Paste Token)'));
-      await tester.pumpAndSettle();
-      expect(find.text('Turso Database URL (libsql://...) *'), findsOneWidget);
-      expect(find.text('Save & Sync Now'), findsOneWidget);
-
-      await tester.tap(find.byIcon(Icons.close_rounded));
-      await tester.pumpAndSettle();
-
-      await tester.pumpWidget(const SizedBox.shrink());
-      controller.dispose();
-    });
-
-    testWidgets(
-        'App Security Center shows PBKDF2 hashing, rate limiting, auto-lock, and audit logs',
-        (tester) async {
-      tester.view.physicalSize = const Size(1280, 860);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-
-      SharedPreferences.setMockInitialValues({});
-      final controller = AppController(enablePlatformServices: false);
-      await tester.runAsync(
-        () => controller.initialize(autoAuthenticateForTest: true),
-      );
-      await tester.runAsync(() => controller.setAutoLockMinutes(5));
-
-      // Verify persistent rate limit + audit log recording on failed attempts
       controller.lockSession();
       for (int i = 0; i < 5; i++) {
-        await tester.runAsync(
-          () => controller.authenticateWithId(
-            identifier: 'admin',
-            secret: '9999',
-            usePin: true,
-          ),
+        await controller.authenticateWithId(
+          identifier: 'admin',
+          secret: '9999',
+          usePin: true,
         );
       }
       expect(controller.isLoginLockedOut, isTrue);
@@ -913,43 +848,17 @@ void main() {
       // Simulate app restart -> rate limit lockout still persists
       controller.dispose();
       final restarted = AppController(enablePlatformServices: false);
-      await tester.runAsync(() => restarted.initialize());
+      await restarted.initialize();
       expect(restarted.isLoginLockedOut, isTrue);
-      final blockedRes = await tester.runAsync(
-        () => restarted.authenticateWithId(
-          identifier: 'admin',
-          secret: '4829',
-          usePin: true,
-        ),
+      expect(restarted.autoLockMinutes, 5);
+      final blockedRes = await restarted.authenticateWithId(
+        identifier: 'admin',
+        secret: '4829',
+        usePin: true,
       );
-      expect(blockedRes, isNotNull);
-      expect(blockedRes!.ok, isFalse);
+      expect(blockedRes.ok, isFalse);
       expect(blockedRes.message, contains('Too many failed attempts'));
       restarted.dispose();
-
-      // Open UI cleanly as authenticated Admin to inspect App Security Center
-      final uiCtrl = AppController(enablePlatformServices: false);
-      await tester.runAsync(
-        () => uiCtrl.initialize(autoAuthenticateForTest: true),
-      );
-      await tester.runAsync(() => uiCtrl.setAutoLockMinutes(30));
-
-      await tester.pumpWidget(MeridianReminderApp(controller: uiCtrl));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('App Security'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Application Security Center'), findsOneWidget);
-      expect(find.text('PBKDF2-HMAC-SHA256 Database Hashing'), findsOneWidget);
-      expect(find.text('Brute-Force Login Rate Limiting'), findsOneWidget);
-      expect(find.text('Idle Session Auto-Lock'), findsOneWidget);
-
-      await tester.tap(find.text('Done'));
-      await tester.pumpAndSettle();
-
-      await tester.pumpWidget(const SizedBox.shrink());
-      uiCtrl.dispose();
     });
   });
 }

@@ -157,7 +157,6 @@ class DashboardScreen extends StatelessWidget {
                       index: 6,
                       child: _NextPopupsCard(
                         upcomingAlerts: upcomingAlerts,
-                        onTestPopup: controller.sendTestNotification,
                       ),
                     ),
                   ),
@@ -174,7 +173,6 @@ class DashboardScreen extends StatelessWidget {
               const SizedBox(height: 18),
               _NextPopupsCard(
                 upcomingAlerts: upcomingAlerts,
-                onTestPopup: controller.sendTestNotification,
               ),
             ],
           ],
@@ -328,11 +326,9 @@ class _UrgentSection extends StatelessWidget {
 
 class _NextPopupsCard extends StatelessWidget {
   final List<dynamic> upcomingAlerts;
-  final VoidCallback onTestPopup;
 
   const _NextPopupsCard({
     required this.upcomingAlerts,
-    required this.onTestPopup,
   });
 
   @override
@@ -354,15 +350,15 @@ class _NextPopupsCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          const Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.alarm_on_rounded,
                 size: 18,
                 color: MeridianColors.brass,
               ),
-              const SizedBox(width: 8),
-              const Expanded(
+              SizedBox(width: 8),
+              Expanded(
                 child: Text(
                   'UPCOMING POP-UP SCHEDULE',
                   style: TextStyle(
@@ -372,10 +368,6 @@ class _NextPopupsCard extends StatelessWidget {
                     color: MeridianColors.brass,
                   ),
                 ),
-              ),
-              TextButton(
-                onPressed: onTestPopup,
-                child: const Text('Test'),
               ),
             ],
           ),
