@@ -659,6 +659,7 @@ void main() {
       expect(find.text('All Active'), findsOneWidget);
       expect(find.text('Completed'), findsOneWidget);
       expect(find.text('All Categories'), findsOneWidget);
+      expect(find.text('Add'), findsNothing);
 
       await tester.tap(find.byIcon(Icons.chevron_right_rounded));
       await tester.pumpAndSettle();

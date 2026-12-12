@@ -143,6 +143,87 @@ class _TendersScreenState extends State<TendersScreen> {
     );
   }
 
+  Widget _buildCategoryDropdown() {
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: MeridianColors.cardWhite,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: MeridianColors.borderSubtle),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<TenderCategory?>(
+          value: controller.categoryFilter,
+          isExpanded: true,
+          dropdownColor: MeridianColors.cardWhite,
+          borderRadius: BorderRadius.circular(14),
+          icon: const Icon(
+            Icons.keyboard_arrow_down_rounded,
+            color: MeridianColors.inkSecondary,
+            size: 20,
+          ),
+          hint: const Text(
+            'All Categories',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: MeridianColors.inkSecondary,
+            ),
+          ),
+          selectedItemBuilder: (context) => [
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'All Categories',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: MeridianColors.inkSecondary,
+                ),
+              ),
+            ),
+            ...TenderCategory.values.map(
+              (c) => Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  c.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: MeridianColors.inkPrimary,
+                  ),
+                ),
+              ),
+            ),
+          ],
+          items: [
+            const DropdownMenuItem<TenderCategory?>(
+              value: null,
+              child: Text('All Categories'),
+            ),
+            ...TenderCategory.values.map(
+              (c) => DropdownMenuItem<TenderCategory?>(
+                value: c,
+                child: Text(
+                  c.label,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          ],
+          onChanged: controller.setCategoryFilter,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final items = controller.filteredItems;
@@ -156,51 +237,66 @@ class _TendersScreenState extends State<TendersScreen> {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final isSplitPane = constraints.maxWidth >= 960;
+          final isCompactHeader = constraints.maxWidth < 560;
+          final showRemoveAll =
+              controller.canClearAll && controller.visibleItems.isNotEmpty;
+
+          final searchField = TextField(
+            onChanged: controller.setSearchQuery,
+            decoration: const InputDecoration(
+              hintText:
+                  'Search reminder name, category, location, tender ID...',
+              prefixIcon: Icon(Icons.search_rounded, size: 20),
+            ),
+          );
+
+          final removeAllButton = OutlinedButton.icon(
+            onPressed: () => _confirmDeleteAll(context),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: MeridianColors.crimsonAlert,
+              side: BorderSide(
+                color: MeridianColors.crimsonAlert.withOpacity(0.5),
+              ),
+            ),
+            icon: const Icon(Icons.delete_sweep_outlined, size: 19),
+            label: const Text('Remove All'),
+          );
 
         final listColumn = Column(
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 16, 18, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          onChanged: controller.setSearchQuery,
-                          decoration: const InputDecoration(
-                            hintText:
-                                'Search reminder name, category, location, tender ID...',
-                            prefixIcon: Icon(Icons.search_rounded, size: 20),
-                          ),
+              child: isCompactHeader
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(flex: 3, child: searchField),
+                            const SizedBox(width: 8),
+                            Expanded(flex: 2, child: _buildCategoryDropdown()),
+                          ],
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      ElevatedButton.icon(
-                        onPressed: onAddTender,
-                        icon: const Icon(Icons.add_rounded, size: 19),
-                        label: const Text('Add'),
-                      ),
-                      if (controller.canClearAll &&
-                          controller.visibleItems.isNotEmpty) ...[
-                        const SizedBox(width: 8),
-                        OutlinedButton.icon(
-                          onPressed: () => _confirmDeleteAll(context),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: MeridianColors.crimsonAlert,
-                            side: BorderSide(
-                              color: MeridianColors.crimsonAlert.withOpacity(0.5),
-                            ),
+                        if (showRemoveAll) ...[
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: removeAllButton,
                           ),
-                          icon: const Icon(Icons.delete_sweep_outlined, size: 19),
-                          label: const Text('Remove All'),
-                        ),
+                        ],
                       ],
-                    ],
-                  ),
-                ],
-              ),
+                    )
+                  : Row(
+                      children: [
+                        Expanded(child: searchField),
+                        const SizedBox(width: 10),
+                        SizedBox(width: 230, child: _buildCategoryDropdown()),
+                        if (showRemoveAll) ...[
+                          const SizedBox(width: 8),
+                          removeAllButton,
+                        ],
+                      ],
+                    ),
             ),
             Expanded(
               child: items.isEmpty
@@ -301,45 +397,6 @@ class _TendersScreenState extends State<TendersScreen> {
                                   ),
                                 );
                               }),
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: MeridianColors.panelTint,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: MeridianColors.borderSubtle,
-                                  ),
-                                ),
-                                child: DropdownButton<TenderCategory?>(
-                                  value: controller.categoryFilter,
-                                  dropdownColor: MeridianColors.cardWhite,
-                                  underline: const SizedBox.shrink(),
-                                  hint: const Text(
-                                    'All Categories',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: MeridianColors.inkSecondary,
-                                    ),
-                                  ),
-                                  items: [
-                                    const DropdownMenuItem<TenderCategory?>(
-                                      value: null,
-                                      child: Text('All Categories'),
-                                    ),
-                                    ...TenderCategory.values.map(
-                                      (c) => DropdownMenuItem<TenderCategory?>(
-                                        value: c,
-                                        child: Text(c.label),
-                                      ),
-                                    ),
-                                  ],
-                                  onChanged: controller.setCategoryFilter,
-                                ),
-                              ),
                             ],
                           ),
                         ),
