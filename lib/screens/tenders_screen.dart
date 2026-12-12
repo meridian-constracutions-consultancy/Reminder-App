@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../models/tender_item.dart';
@@ -7,7 +8,7 @@ import '../widgets/blueprint_graphics.dart';
 import '../widgets/tender_card.dart';
 import '../widgets/tender_detail_view.dart';
 
-class TendersScreen extends StatelessWidget {
+class TendersScreen extends StatefulWidget {
   final AppController controller;
   final VoidCallback onAddTender;
   final void Function(TenderItem item) onEditTender;
@@ -18,6 +19,36 @@ class TendersScreen extends StatelessWidget {
     required this.onAddTender,
     required this.onEditTender,
   });
+
+  @override
+  State<TendersScreen> createState() => _TendersScreenState();
+}
+
+class _TendersScreenState extends State<TendersScreen> {
+  final ScrollController _filterScrollCtrl = ScrollController();
+
+  @override
+  void dispose() {
+    _filterScrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _scrollFiltersBy(double delta) {
+    if (!_filterScrollCtrl.hasClients) return;
+    final target = (_filterScrollCtrl.offset + delta).clamp(
+      0.0,
+      _filterScrollCtrl.position.maxScrollExtent,
+    );
+    _filterScrollCtrl.animateTo(
+      target,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  AppController get controller => widget.controller;
+  VoidCallback get onAddTender => widget.onAddTender;
+  void Function(TenderItem item) get onEditTender => widget.onEditTender;
 
   Future<void> _confirmDelete(BuildContext context, TenderItem item) async {
     final ok = await showDialog<bool>(
@@ -168,51 +199,6 @@ class TendersScreen extends StatelessWidget {
                       ],
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        ...TenderListFilter.values.map((f) {
-                          final active = controller.listFilter == f;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              selected: active,
-                              label: Text(f.label),
-                              onSelected: (_) => controller.setListFilter(f),
-                            ),
-                          );
-                        }),
-                        const SizedBox(width: 6),
-                        DropdownButton<TenderCategory?>(
-                          value: controller.categoryFilter,
-                          dropdownColor: MeridianColors.cardWhite,
-                          underline: const SizedBox.shrink(),
-                          hint: const Text(
-                            'All Categories',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: MeridianColors.inkSecondary,
-                            ),
-                          ),
-                          items: [
-                            const DropdownMenuItem<TenderCategory?>(
-                              value: null,
-                              child: Text('All Categories'),
-                            ),
-                            ...TenderCategory.values.map(
-                              (c) => DropdownMenuItem<TenderCategory?>(
-                                value: c,
-                                child: Text(c.label),
-                              ),
-                            ),
-                          ],
-                          onChanged: controller.setCategoryFilter,
-                        ),
-                      ],
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -232,7 +218,7 @@ class TendersScreen extends StatelessWidget {
                       ),
                     )
                   : ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
+                      padding: const EdgeInsets.fromLTRB(18, 4, 18, 14),
                       itemCount: items.length,
                       itemBuilder: (context, idx) {
                         final item = items[idx];
@@ -256,6 +242,121 @@ class TendersScreen extends StatelessWidget {
                         );
                       },
                     ),
+            ),
+            Container(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+              decoration: BoxDecoration(
+                color: MeridianColors.frostedWhite,
+                border: const Border(
+                  top: BorderSide(color: MeridianColors.borderSubtle),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: MeridianColors.navyDeep.withOpacity(0.03),
+                    blurRadius: 10,
+                    offset: const Offset(0, -3),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Scroll left',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _scrollFiltersBy(-180),
+                    icon: const Icon(
+                      Icons.chevron_left_rounded,
+                      color: MeridianColors.inkSecondary,
+                    ),
+                  ),
+                  Expanded(
+                    child: ScrollConfiguration(
+                      behavior: ScrollConfiguration.of(context).copyWith(
+                        dragDevices: {
+                          PointerDeviceKind.touch,
+                          PointerDeviceKind.mouse,
+                          PointerDeviceKind.trackpad,
+                        },
+                      ),
+                      child: Scrollbar(
+                        controller: _filterScrollCtrl,
+                        thumbVisibility: true,
+                        thickness: 3,
+                        radius: const Radius.circular(6),
+                        child: SingleChildScrollView(
+                          controller: _filterScrollCtrl,
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Row(
+                            children: [
+                              ...TenderListFilter.values.map((f) {
+                                final active = controller.listFilter == f;
+                                return Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: ChoiceChip(
+                                    selected: active,
+                                    label: Text(f.label),
+                                    onSelected: (_) =>
+                                        controller.setListFilter(f),
+                                  ),
+                                );
+                              }),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: MeridianColors.panelTint,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: MeridianColors.borderSubtle,
+                                  ),
+                                ),
+                                child: DropdownButton<TenderCategory?>(
+                                  value: controller.categoryFilter,
+                                  dropdownColor: MeridianColors.cardWhite,
+                                  underline: const SizedBox.shrink(),
+                                  hint: const Text(
+                                    'All Categories',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: MeridianColors.inkSecondary,
+                                    ),
+                                  ),
+                                  items: [
+                                    const DropdownMenuItem<TenderCategory?>(
+                                      value: null,
+                                      child: Text('All Categories'),
+                                    ),
+                                    ...TenderCategory.values.map(
+                                      (c) => DropdownMenuItem<TenderCategory?>(
+                                        value: c,
+                                        child: Text(c.label),
+                                      ),
+                                    ),
+                                  ],
+                                  onChanged: controller.setCategoryFilter,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Scroll right',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _scrollFiltersBy(180),
+                    icon: const Icon(
+                      Icons.chevron_right_rounded,
+                      color: MeridianColors.inkSecondary,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         );

@@ -654,6 +654,15 @@ void main() {
         find.text('Vendor & Subcontractor Milestone Payment Release'),
         findsOneWidget,
       );
+      expect(find.byIcon(Icons.chevron_left_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
+      expect(find.text('All Active'), findsOneWidget);
+      expect(find.text('Completed'), findsOneWidget);
+      expect(find.text('All Categories'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.chevron_right_rounded));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox.shrink());
       controller.dispose();

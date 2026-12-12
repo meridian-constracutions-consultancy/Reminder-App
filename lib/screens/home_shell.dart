@@ -450,7 +450,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               ],
             ),
           ),
-          floatingActionButton: isWide
+          floatingActionButton: (isWide || _tabIndex == 3)
               ? null
               : FloatingActionButton(
                   backgroundColor: MeridianColors.navyDeep,
