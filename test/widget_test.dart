@@ -660,6 +660,19 @@ void main() {
       expect(find.text('Completed'), findsNothing);
       expect(find.text('All Categories'), findsOneWidget);
       expect(find.text('Add'), findsNothing);
+
+      await tester.tap(find.text('All Categories'));
+      await tester.pumpAndSettle();
+      expect(find.text('PART 1 · REMINDER CATEGORY'), findsOneWidget);
+      expect(find.text('PART 2 · DURATION PURPOSE'), findsOneWidget);
+      expect(find.text('< 2 Hours'), findsOneWidget);
+      expect(find.text('< 8 Hours'), findsOneWidget);
+      expect(find.text('Site Reminder'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('< 8 Hours'));
+      await tester.tap(find.text('< 8 Hours'));
+      await tester.pumpAndSettle();
+      expect(controller.listFilter, TenderListFilter.under8Hours);
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox.shrink());

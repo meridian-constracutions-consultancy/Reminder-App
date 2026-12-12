@@ -15,13 +15,49 @@ import '../services/security_service.dart';
 
 enum TenderListFilter {
   all('All Active'),
-  urgent('Due <= 3 Days'),
+  under2Hours('< 2 Hours'),
+  under8Hours('< 8 Hours'),
+  under24Hours('< 24 Hours'),
+  urgent('<= 3 Days'),
+  within7Days('<= 7 Days'),
   tomorrow('Tomorrow'),
   overdue('Overdue'),
   completed('Completed');
 
   final String label;
   const TenderListFilter(this.label);
+
+  bool matches(TenderItem item, DateTime now) {
+    final remaining = item.dueDateTime.difference(now);
+    return switch (this) {
+      TenderListFilter.all => item.status == TenderStatus.active,
+      TenderListFilter.under2Hours =>
+        item.status == TenderStatus.active &&
+            !remaining.isNegative &&
+            remaining <= const Duration(hours: 2),
+      TenderListFilter.under8Hours =>
+        item.status == TenderStatus.active &&
+            !remaining.isNegative &&
+            remaining <= const Duration(hours: 8),
+      TenderListFilter.under24Hours =>
+        item.status == TenderStatus.active &&
+            !remaining.isNegative &&
+            remaining <= const Duration(hours: 24),
+      TenderListFilter.urgent =>
+        item.status == TenderStatus.active &&
+            item.daysRemainingFrom(now) <= 3 &&
+            item.daysRemainingFrom(now) >= 0,
+      TenderListFilter.within7Days =>
+        item.status == TenderStatus.active &&
+            item.daysRemainingFrom(now) <= 7 &&
+            item.daysRemainingFrom(now) >= 0,
+      TenderListFilter.tomorrow =>
+        item.status == TenderStatus.active && item.isDueTomorrowAt(now),
+      TenderListFilter.overdue =>
+        item.status == TenderStatus.active && item.isOverdueAt(now),
+      TenderListFilter.completed => item.status == TenderStatus.completed,
+    };
+  }
 }
 
 class AppController extends ChangeNotifier {
@@ -138,18 +174,7 @@ class AppController extends ChangeNotifier {
         return false;
       }
 
-      final matchesFilter = switch (_listFilter) {
-        TenderListFilter.all => item.status == TenderStatus.active,
-        TenderListFilter.urgent => item.status == TenderStatus.active &&
-            item.daysRemainingFrom(now) <= 3 &&
-            item.daysRemainingFrom(now) >= 0,
-        TenderListFilter.tomorrow =>
-          item.status == TenderStatus.active && item.isDueTomorrowAt(now),
-        TenderListFilter.overdue =>
-          item.status == TenderStatus.active && item.isOverdueAt(now),
-        TenderListFilter.completed => item.status == TenderStatus.completed,
-      };
-      if (!matchesFilter) return false;
+      if (!_listFilter.matches(item, now)) return false;
 
       if (q.isEmpty) return true;
       return item.title.toLowerCase().contains(q) ||
@@ -1025,6 +1050,15 @@ class AppController extends ChangeNotifier {
 
   void setCategoryFilter(TenderCategory? category) {
     _categoryFilter = category;
+    notifyListeners();
+  }
+
+  void applyCategoryAndDurationFilter({
+    TenderCategory? category,
+    TenderListFilter listFilter = TenderListFilter.all,
+  }) {
+    _categoryFilter = category;
+    _listFilter = listFilter;
     notifyListeners();
   }
 
