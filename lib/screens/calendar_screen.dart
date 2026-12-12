@@ -74,9 +74,14 @@ class _CalendarScreenState extends State<CalendarScreen> {
         DateUtils.getDaysInMonth(_focusedMonth.year, _focusedMonth.month);
     final startOffset = firstOfMonth.weekday % 7;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= 920;
+    return SafeArea(
+      top: false,
+      left: true,
+      right: true,
+      bottom: true,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth >= 920;
 
         final calendarCard = AnimatedReveal(
           child: Container(
@@ -289,34 +294,43 @@ class _CalendarScreenState extends State<CalendarScreen> {
         );
 
         if (isWide) {
-          return Padding(
-            padding: const EdgeInsets.all(20),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  flex: 6,
-                  child: SingleChildScrollView(child: calendarCard),
+          return Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth:
+                    MeridianBreakpoints.maxContentWidth(constraints.maxWidth),
+              ),
+              child: Padding(
+                padding: MeridianBreakpoints.screenPadding(constraints.maxWidth),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      flex: 6,
+                      child: SingleChildScrollView(child: calendarCard),
+                    ),
+                    const SizedBox(width: 20),
+                    Expanded(
+                      flex: 5,
+                      child: SingleChildScrollView(child: rightSideDetails),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 20),
-                Expanded(
-                  flex: 5,
-                  child: SingleChildScrollView(child: rightSideDetails),
-                ),
-              ],
+              ),
             ),
           );
         }
 
         return ListView(
-          padding: const EdgeInsets.all(16),
+          padding: MeridianBreakpoints.screenPadding(constraints.maxWidth),
           children: [
             calendarCard,
             const SizedBox(height: 18),
             rightSideDetails,
           ],
         );
-      },
+        },
+      ),
     );
   }
 }

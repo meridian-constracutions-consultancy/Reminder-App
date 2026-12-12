@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../models/user_profile.dart';
 import '../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
+import 'blueprint_graphics.dart';
 
-/// Shared Employee Directory section displaying employee names, role/contact
-/// details, and confirmation-guarded profile deletion.
+/// Employee directory panel showing clean name + profile badge rows.
+/// Clicking an employee opens a dedicated detail modal with User Name,
+/// Mail ID, Phone Number, Profile Type, and Delete action (never passwords/PINs).
 class EmployeeDirectoryPanel extends StatelessWidget {
   final AppController controller;
 
@@ -15,7 +16,7 @@ class EmployeeDirectoryPanel extends StatelessWidget {
     required this.controller,
   });
 
-  Future<void> _confirmDeleteEmployee(
+  Future<bool> _confirmDeleteEmployee(
     BuildContext context,
     UserProfile employee,
   ) async {
@@ -24,7 +25,7 @@ class EmployeeDirectoryPanel extends StatelessWidget {
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Employee Profile?'),
         content: Text(
-          'Remove ${employee.name} (@${employee.username}) from Meridian? They will no longer be able to sign in.',
+          'Remove ${employee.name} from Meridian? They will no longer be able to sign in.',
         ),
         actions: [
           TextButton(
@@ -44,15 +45,52 @@ class EmployeeDirectoryPanel extends StatelessWidget {
       ),
     );
 
-    if (confirmed != true || !context.mounted) return;
+    if (confirmed != true || !context.mounted) return false;
     final res = await controller.deleteCustomUser(employee.id);
-    if (!context.mounted) return;
+    if (!context.mounted) return res.ok;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(res.message),
         backgroundColor:
             res.ok ? MeridianColors.navyDeep : MeridianColors.crimsonAlert,
       ),
+    );
+    return res.ok;
+  }
+
+  Future<void> _openEmployeeDetails(
+    BuildContext context,
+    UserProfile employee,
+  ) async {
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Employee Details',
+      barrierColor: Colors.black.withOpacity(0.32),
+      transitionDuration: const Duration(milliseconds: 240),
+      pageBuilder: (ctx, _, __) => _EmployeeDetailDialog(
+        employee: employee,
+        canDelete: controller.canManageUsers,
+        onDelete: () async {
+          final deleted = await _confirmDeleteEmployee(ctx, employee);
+          if (deleted && ctx.mounted) {
+            Navigator.of(ctx).pop();
+          }
+        },
+      ),
+      transitionBuilder: (ctx, anim, _, child) {
+        final curved = CurvedAnimation(
+          parent: anim,
+          curve: Curves.easeOutCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
     );
   }
 
@@ -62,31 +100,18 @@ class EmployeeDirectoryPanel extends StatelessWidget {
         .where((u) => u.role != UserRole.admin)
         .toList();
 
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: MeridianColors.cardWhite,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: MeridianColors.borderSubtle),
-        boxShadow: [
-          BoxShadow(
-            color: MeridianColors.navyDeep.withOpacity(0.04),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
+    return SoftGlassCard(
+      padding: const EdgeInsets.all(22),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(9),
+                padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
                   color: MeridianColors.panelTint,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: MeridianColors.borderSubtle),
+                  borderRadius: BorderRadius.circular(13),
                 ),
                 child: const Icon(
                   Icons.badge_outlined,
@@ -105,7 +130,7 @@ class EmployeeDirectoryPanel extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Registered Manager & Normal User employee profiles and details.',
+                      'Click an employee name to view User Name, Mail ID, Phone Number & Profile.',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
@@ -120,12 +145,12 @@ class EmployeeDirectoryPanel extends StatelessWidget {
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
                 color: MeridianColors.paperCanvas,
-                borderRadius: BorderRadius.circular(13),
+                borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: MeridianColors.borderSubtle),
               ),
               child: Text(
                 controller.canManageUsers
-                    ? 'No employee profiles created yet. Use "Create Profile" in the Employee tab to add a Manager or Normal User.'
+                    ? 'No employee profiles created yet. Use "Create Profile" to add a Manager or Normal User.'
                     : 'No employee profiles registered yet.',
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
@@ -135,9 +160,10 @@ class EmployeeDirectoryPanel extends StatelessWidget {
               children: [
                 for (int i = 0; i < employees.length; i++) ...[
                   if (i > 0) const SizedBox(height: 10),
-                  _EmployeeProfileCard(
+                  _EmployeeSummaryTile(
                     employee: employees[i],
                     canDelete: controller.canManageUsers,
+                    onTap: () => _openEmployeeDetails(context, employees[i]),
                     onDelete: () =>
                         _confirmDeleteEmployee(context, employees[i]),
                   ),
@@ -150,161 +176,100 @@ class EmployeeDirectoryPanel extends StatelessWidget {
   }
 }
 
-class _EmployeeProfileCard extends StatelessWidget {
+class _EmployeeSummaryTile extends StatelessWidget {
   final UserProfile employee;
   final bool canDelete;
+  final VoidCallback onTap;
   final VoidCallback onDelete;
 
-  const _EmployeeProfileCard({
+  const _EmployeeSummaryTile({
     required this.employee,
     required this.canDelete,
+    required this.onTap,
     required this.onDelete,
   });
 
   @override
   Widget build(BuildContext context) {
-    final createdText = DateFormat('dd MMM yyyy').format(employee.createdAt);
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: MeridianColors.paperCanvas,
-        borderRadius: BorderRadius.circular(13),
-        border: Border.all(color: MeridianColors.borderSubtle),
-      ),
+    return SoftHoverCard(
+      accent: employee.role.color,
+      backgroundColor: MeridianColors.paperCanvas,
+      borderRadius: 16,
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final narrow = constraints.maxWidth < 560;
-          final details = Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          final narrow = constraints.maxWidth < 460;
+          final mainRow = Row(
             children: [
               CircleAvatar(
                 radius: 20,
-                backgroundColor: employee.role.color.withOpacity(0.12),
+                backgroundColor: employee.role.color.withOpacity(0.14),
                 child: Icon(
                   employee.role.icon,
                   color: employee.role.color,
                   size: 20,
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 14),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          employee.name,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: MeridianColors.inkPrimary,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: employee.role.color.withOpacity(0.11),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            employee.role.label,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: employee.role.color,
-                            ),
-                          ),
-                        ),
-                        if (!employee.isActive)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: MeridianColors.crimsonBg,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: const Text(
-                              'Disabled',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: MeridianColors.crimsonAlert,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 5),
-                    Wrap(
-                      spacing: 14,
-                      runSpacing: 4,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.alternate_email_rounded,
-                              size: 14,
-                              color: MeridianColors.inkMuted,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              employee.username,
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ],
-                        ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.contact_mail_outlined,
-                              size: 14,
-                              color: MeridianColors.inkMuted,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              employee.contact,
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ],
-                        ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.calendar_today_outlined,
-                              size: 13,
-                              color: MeridianColors.inkMuted,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Added $createdText',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
                     Text(
-                      employee.role.permissionSummary,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: MeridianColors.inkSecondary,
-                          ),
+                      employee.name,
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                        color: MeridianColors.inkPrimary,
+                      ),
                     ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: employee.role.color.withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        employee.role.label,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: employee.role.color,
+                        ),
+                      ),
+                    ),
+                    if (!employee.isActive)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: MeridianColors.crimsonBg,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: const Text(
+                          'Disabled',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: MeridianColors.crimsonAlert,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: MeridianColors.inkMuted,
+                size: 22,
               ),
             ],
           );
@@ -315,7 +280,7 @@ class _EmployeeProfileCard extends StatelessWidget {
                   style: OutlinedButton.styleFrom(
                     foregroundColor: MeridianColors.crimsonAlert,
                     side: BorderSide(
-                      color: MeridianColors.crimsonAlert.withOpacity(0.4),
+                      color: MeridianColors.crimsonAlert.withOpacity(0.38),
                     ),
                   ),
                   icon: const Icon(Icons.delete_outline_rounded, size: 17),
@@ -327,7 +292,7 @@ class _EmployeeProfileCard extends StatelessWidget {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                details,
+                mainRow,
                 if (deleteButton != null) ...[
                   const SizedBox(height: 10),
                   Align(
@@ -340,16 +305,220 @@ class _EmployeeProfileCard extends StatelessWidget {
           }
 
           return Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Expanded(child: details),
+              Expanded(child: mainRow),
               if (deleteButton != null) ...[
-                const SizedBox(width: 14),
+                const SizedBox(width: 12),
                 deleteButton,
               ],
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _EmployeeDetailDialog extends StatelessWidget {
+  final UserProfile employee;
+  final bool canDelete;
+  final Future<void> Function() onDelete;
+
+  const _EmployeeDetailDialog({
+    required this.employee,
+    required this.canDelete,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        child: Material(
+          color: Colors.transparent,
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 480),
+            decoration: BoxDecoration(
+              color: MeridianColors.cardWhite,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: MeridianColors.borderSubtle),
+              boxShadow: [
+                BoxShadow(
+                  color: MeridianColors.navyDeep.withOpacity(0.14),
+                  blurRadius: 36,
+                  offset: const Offset(0, 14),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.fromLTRB(22, 20, 14, 16),
+                  decoration: const BoxDecoration(
+                    color: MeridianColors.panelTint,
+                    borderRadius:
+                        BorderRadius.vertical(top: Radius.circular(24)),
+                    border: Border(
+                      bottom: BorderSide(color: MeridianColors.borderSubtle),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 22,
+                        backgroundColor: employee.role.color.withOpacity(0.16),
+                        child: Icon(
+                          employee.role.icon,
+                          color: employee.role.color,
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              employee.name,
+                              style: Theme.of(context).textTheme.headlineSmall,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              employee.role.label,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: employee.role.color,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(22),
+                  child: Column(
+                    children: [
+                      _DetailInfoRow(
+                        icon: Icons.alternate_email_rounded,
+                        label: 'User Name',
+                        value: '@${employee.username}',
+                      ),
+                      const SizedBox(height: 10),
+                      _DetailInfoRow(
+                        icon: Icons.mail_outline_rounded,
+                        label: 'Mail ID',
+                        value: employee.displayEmail,
+                      ),
+                      const SizedBox(height: 10),
+                      _DetailInfoRow(
+                        icon: Icons.phone_outlined,
+                        label: 'Phone Number',
+                        value: employee.displayPhone,
+                      ),
+                      const SizedBox(height: 10),
+                      _DetailInfoRow(
+                        icon: employee.role.icon,
+                        label: 'Profile',
+                        value: employee.role.label,
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(22, 12, 22, 18),
+                  decoration: const BoxDecoration(
+                    border: Border(
+                      top: BorderSide(color: MeridianColors.borderSubtle),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      if (canDelete)
+                        ElevatedButton.icon(
+                          onPressed: onDelete,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: MeridianColors.crimsonAlert,
+                            foregroundColor: Colors.white,
+                          ),
+                          icon: const Icon(Icons.delete_outline_rounded,
+                              size: 18),
+                          label: const Text('Delete'),
+                        ),
+                      const Spacer(),
+                      OutlinedButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text('Close'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailInfoRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+
+  const _DetailInfoRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: MeridianColors.paperCanvas,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: MeridianColors.borderSubtle),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 19, color: MeridianColors.navyMid),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: MeridianColors.inkMuted,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: MeridianColors.inkPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

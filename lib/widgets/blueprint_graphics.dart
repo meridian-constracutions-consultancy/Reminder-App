@@ -2,7 +2,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../theme/meridian_theme.dart';
 
-/// Light architectural drafting-paper backdrop with subtle coordinate lines.
+/// Soft-core ambient silk gradient backdrop with subtle warm champagne & mist
+/// light orbs—keeps the entire app serene, bright, and stylish across screens.
 class BlueprintBackdrop extends StatelessWidget {
   final Widget child;
   const BlueprintBackdrop({super.key, required this.child});
@@ -13,7 +14,7 @@ class BlueprintBackdrop extends StatelessWidget {
       children: [
         Positioned.fill(
           child: CustomPaint(
-            painter: _LightBlueprintGridPainter(),
+            painter: _SoftSilkAmbientPainter(),
           ),
         ),
         child,
@@ -22,7 +23,7 @@ class BlueprintBackdrop extends StatelessWidget {
   }
 }
 
-class _LightBlueprintGridPainter extends CustomPainter {
+class _SoftSilkAmbientPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final bgPaint = Paint()
@@ -32,41 +33,53 @@ class _LightBlueprintGridPainter extends CustomPainter {
         colors: [
           Color(0xFFFAF9F5),
           MeridianColors.paperCanvas,
-          Color(0xFFF1F4F9),
+          Color(0xFFEEF2F9),
         ],
       ).createShader(Offset.zero & size);
     canvas.drawRect(Offset.zero & size, bgPaint);
 
-    final minorPaint = Paint()
-      ..color = MeridianColors.gridLine.withOpacity(0.45)
-      ..strokeWidth = 0.7;
+    // Top-right warm champagne glow
+    final topRightCenter = Offset(size.width * 0.88, size.height * 0.12);
+    final topRightRadius = math.max(size.width, size.height) * 0.42;
+    canvas.drawCircle(
+      topRightCenter,
+      topRightRadius,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            MeridianColors.brassLight.withOpacity(0.11),
+            Colors.transparent,
+          ],
+        ).createShader(
+          Rect.fromCircle(center: topRightCenter, radius: topRightRadius),
+        ),
+    );
 
-    const minorStep = 36.0;
-    for (double x = 0; x < size.width; x += minorStep) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), minorPaint);
-    }
-    for (double y = 0; y < size.height; y += minorStep) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), minorPaint);
-    }
+    // Bottom-left cool sky mist glow
+    final bottomLeftCenter = Offset(size.width * 0.12, size.height * 0.86);
+    final bottomLeftRadius = math.max(size.width, size.height) * 0.38;
+    canvas.drawCircle(
+      bottomLeftCenter,
+      bottomLeftRadius,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            MeridianColors.cyanBlueprint.withOpacity(0.07),
+            Colors.transparent,
+          ],
+        ).createShader(
+          Rect.fromCircle(center: bottomLeftCenter, radius: bottomLeftRadius),
+        ),
+    );
 
-    final majorPaint = Paint()
-      ..color = MeridianColors.borderSubtle.withOpacity(0.55)
-      ..strokeWidth = 0.9;
-
-    final crossPaint = Paint()
-      ..color = MeridianColors.brass.withOpacity(0.28)
-      ..strokeWidth = 1.2;
-
-    const majorStep = 144.0;
-    for (double x = 0; x < size.width; x += majorStep) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), majorPaint);
-      for (double y = 0; y < size.height; y += majorStep) {
-        canvas.drawLine(Offset(x - 4, y), Offset(x + 4, y), crossPaint);
-        canvas.drawLine(Offset(x, y - 4), Offset(x, y + 4), crossPaint);
+    // Ultra-subtle architectural dots for classy texture without sharp grid noise
+    final dotPaint = Paint()
+      ..color = MeridianColors.borderAccent.withOpacity(0.24);
+    const step = 48.0;
+    for (double x = 24; x < size.width; x += step) {
+      for (double y = 24; y < size.height; y += step) {
+        canvas.drawCircle(Offset(x, y), 1.1, dotPaint);
       }
-    }
-    for (double y = 0; y < size.height; y += majorStep) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), majorPaint);
     }
   }
 
@@ -74,7 +87,7 @@ class _LightBlueprintGridPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-/// Smooth entrance slide+fade animation for cards and sections.
+/// Smooth soft-core entrance slide, subtle scale, and fade animation.
 class AnimatedReveal extends StatelessWidget {
   final Widget child;
   final int index;
@@ -84,7 +97,7 @@ class AnimatedReveal extends StatelessWidget {
     super.key,
     required this.child,
     this.index = 0,
-    this.duration = const Duration(milliseconds: 360),
+    this.duration = const Duration(milliseconds: 380),
   });
 
   @override
@@ -97,11 +110,15 @@ class AnimatedReveal extends StatelessWidget {
       ),
       curve: Curves.easeOutCubic,
       builder: (context, value, childWidget) {
+        final scale = 0.985 + (0.015 * value);
         return Opacity(
           opacity: value,
           child: Transform.translate(
             offset: Offset(0, (1 - value) * 14),
-            child: childWidget,
+            child: Transform.scale(
+              scale: scale,
+              child: childWidget,
+            ),
           ),
         );
       },
@@ -110,7 +127,163 @@ class AnimatedReveal extends StatelessWidget {
   }
 }
 
-/// Bespoke Meridian Constructions architectural compass + "M" vector mark.
+/// Soft-core frosted glass card with gentle ambient elevation.
+class SoftGlassCard extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final Color? borderColor;
+  final double borderRadius;
+  final Gradient? gradient;
+
+  const SoftGlassCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(20),
+    this.borderColor,
+    this.borderRadius = 22,
+    this.gradient,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: gradient == null ? MeridianColors.frostedWhite : null,
+        gradient: gradient,
+        borderRadius: BorderRadius.circular(borderRadius),
+        border: Border.all(
+          color: borderColor ?? MeridianColors.borderSubtle.withOpacity(0.9),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: MeridianColors.navyDeep.withOpacity(0.045),
+            blurRadius: 24,
+            offset: const Offset(0, 8),
+          ),
+          BoxShadow(
+            color: Colors.white.withOpacity(0.65),
+            blurRadius: 2,
+            offset: const Offset(0, -1),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Interactive hover/tap card with smooth lift, scale, and pastel glow.
+class SoftHoverCard extends StatefulWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+  final Color accent;
+  final Color? backgroundColor;
+  final EdgeInsetsGeometry padding;
+  final double borderRadius;
+
+  const SoftHoverCard({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.accent = MeridianColors.brass,
+    this.backgroundColor,
+    this.padding = const EdgeInsets.all(16),
+    this.borderRadius = 18,
+  });
+
+  @override
+  State<SoftHoverCard> createState() => _SoftHoverCardState();
+}
+
+class _SoftHoverCardState extends State<SoftHoverCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor:
+          widget.onTap != null ? SystemMouseCursors.click : MouseCursor.defer,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 190),
+        curve: Curves.easeOutCubic,
+        transform: Matrix4.translationValues(0, _hovered ? -2.5 : 0, 0),
+        decoration: BoxDecoration(
+          color: widget.backgroundColor ?? MeridianColors.cardWhite,
+          borderRadius: BorderRadius.circular(widget.borderRadius),
+          border: Border.all(
+            color: _hovered
+                ? widget.accent.withOpacity(0.55)
+                : MeridianColors.borderSubtle,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: (_hovered ? widget.accent : MeridianColors.navyDeep)
+                  .withOpacity(_hovered ? 0.10 : 0.04),
+              blurRadius: _hovered ? 22 : 10,
+              offset: Offset(0, _hovered ? 8 : 4),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: widget.onTap,
+            borderRadius: BorderRadius.circular(widget.borderRadius),
+            child: Padding(
+              padding: widget.padding,
+              child: widget.child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Responsive centered container ensuring safe-area padding around device
+/// notches, rounded display corners, tablets, laptops, desktops, and TVs.
+class ResponsiveCanvas extends StatelessWidget {
+  final List<Widget> children;
+
+  const ResponsiveCanvas({super.key, required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      bottom: true,
+      left: true,
+      right: true,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final w = constraints.maxWidth;
+          final maxW = MeridianBreakpoints.maxContentWidth(w);
+          final pad = MeridianBreakpoints.screenPadding(w);
+
+          return ListView(
+            padding: pad,
+            children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: maxW),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: children,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Bespoke Meridian Reminder Bell vector mark matching the app favicon.
 class MeridianLogoMark extends StatelessWidget {
   final double size;
   const MeridianLogoMark({super.key, this.size = 40});
@@ -120,74 +293,68 @@ class MeridianLogoMark extends StatelessWidget {
     return SizedBox(
       width: size,
       height: size,
-      child: CustomPaint(painter: _MeridianLogoPainter()),
+      child: CustomPaint(painter: _MeridianBellLogoPainter()),
     );
   }
 }
 
-class _MeridianLogoPainter extends CustomPainter {
+class _MeridianBellLogoPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2;
-    final cy = size.height / 2;
-    final r = size.width * 0.45;
-
-    final platePath = Path();
-    for (int i = 0; i < 8; i++) {
-      final angle = (math.pi / 4) * i + (math.pi / 8);
-      final pt = Offset(cx + r * math.cos(angle), cy + r * math.sin(angle));
-      if (i == 0) {
-        platePath.moveTo(pt.dx, pt.dy);
-      } else {
-        platePath.lineTo(pt.dx, pt.dy);
-      }
-    }
-    platePath.close();
-
-    canvas.drawPath(
-      platePath,
-      Paint()
-        ..color = MeridianColors.navyDeep
-        ..style = PaintingStyle.fill,
+    final s = size.width;
+    final rrect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(s * 0.04, s * 0.04, s * 0.92, s * 0.92),
+      Radius.circular(s * 0.24),
     );
-    canvas.drawPath(
-      platePath,
+
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [MeridianColors.navyDeep, MeridianColors.navyMid],
+        ).createShader(Rect.fromLTWH(0, 0, s, s)),
+    );
+    canvas.drawRRect(
+      rrect,
       Paint()
         ..color = MeridianColors.brassLight
         ..style = PaintingStyle.stroke
-        ..strokeWidth = size.width * 0.045,
+        ..strokeWidth = s * 0.04,
     );
 
+    final cx = s * 0.5;
+    final cy = s * 0.52;
+
+    // Bell dome + flare
+    final bell = Path()
+      ..moveTo(cx - s * 0.21, cy + s * 0.14)
+      ..quadraticBezierTo(cx - s * 0.19, cy - s * 0.16, cx, cy - s * 0.18)
+      ..quadraticBezierTo(
+          cx + s * 0.19, cy - s * 0.16, cx + s * 0.21, cy + s * 0.14)
+      ..lineTo(cx + s * 0.25, cy + s * 0.19)
+      ..lineTo(cx - s * 0.25, cy + s * 0.19)
+      ..close();
+    canvas.drawPath(bell, Paint()..color = const Color(0xFFFAF8F3));
+
+    // Brass clapper
     canvas.drawCircle(
-      Offset(cx, cy),
-      r * 0.72,
-      Paint()
-        ..color = Colors.white.withOpacity(0.22)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = size.width * 0.025,
+      Offset(cx, cy + s * 0.23),
+      s * 0.055,
+      Paint()..color = MeridianColors.brassLight,
     );
 
-    final mPath = Path()
-      ..moveTo(cx - r * 0.44, cy + r * 0.34)
-      ..lineTo(cx - r * 0.22, cy - r * 0.36)
-      ..lineTo(cx, cy + r * 0.08)
-      ..lineTo(cx + r * 0.22, cy - r * 0.36)
-      ..lineTo(cx + r * 0.44, cy + r * 0.34);
-
-    canvas.drawPath(
-      mPath,
-      Paint()
-        ..color = MeridianColors.brassLight
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..strokeWidth = size.width * 0.075,
-    );
-
+    // Coral reminder alert dot top-right
     canvas.drawCircle(
-      Offset(cx, cy - r * 0.46),
-      size.width * 0.055,
-      Paint()..color = Colors.white,
+      Offset(cx + s * 0.19, cy - s * 0.17),
+      s * 0.09,
+      Paint()..color = const Color(0xFFFAF8F3),
+    );
+    canvas.drawCircle(
+      Offset(cx + s * 0.19, cy - s * 0.17),
+      s * 0.062,
+      Paint()..color = MeridianColors.crimsonAlert,
     );
   }
 
@@ -311,7 +478,7 @@ class _DeadlineGaugePainter extends CustomPainter {
       oldDelegate.progress != progress || oldDelegate.color != color;
 }
 
-/// Custom vector drafting board empty state illustration.
+/// Soft-core rounded empty state illustration.
 class DraftingEmptyState extends StatelessWidget {
   final String title;
   final String subtitle;
@@ -329,28 +496,17 @@ class DraftingEmptyState extends StatelessWidget {
     return AnimatedReveal(
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: Container(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: SoftGlassCard(
             padding: const EdgeInsets.all(28),
-            decoration: BoxDecoration(
-              color: MeridianColors.cardWhite,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: MeridianColors.borderSubtle),
-              boxShadow: [
-                BoxShadow(
-                  color: MeridianColors.navyDeep.withOpacity(0.05),
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
+            borderRadius: 24,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox(
-                  width: 96,
-                  height: 96,
-                  child: CustomPaint(painter: _DraftingIllustrationPainter()),
+                  width: 92,
+                  height: 92,
+                  child: CustomPaint(painter: _SoftReminderEmptyPainter()),
                 ),
                 const SizedBox(height: 16),
                 Text(
@@ -377,52 +533,41 @@ class DraftingEmptyState extends StatelessWidget {
   }
 }
 
-class _DraftingIllustrationPainter extends CustomPainter {
+class _SoftReminderEmptyPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
 
-    final sheetRect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(w * 0.12, h * 0.16, w * 0.76, h * 0.68),
-      const Radius.circular(8),
+    canvas.drawCircle(
+      Offset(w * 0.5, h * 0.5),
+      w * 0.44,
+      Paint()..color = MeridianColors.brassSoftBg,
     );
-    canvas.drawRRect(
-      sheetRect,
-      Paint()..color = MeridianColors.panelTint,
-    );
-    canvas.drawRRect(
-      sheetRect,
-      Paint()
-        ..color = MeridianColors.borderAccent
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5,
+    canvas.drawCircle(
+      Offset(w * 0.5, h * 0.5),
+      w * 0.34,
+      Paint()..color = MeridianColors.cardWhite,
     );
 
-    final linePaint = Paint()
-      ..color = MeridianColors.navyMid.withOpacity(0.35)
-      ..strokeWidth = 1.6
-      ..strokeCap = StrokeCap.round;
-
-    canvas.drawLine(Offset(w * 0.22, h * 0.34), Offset(w * 0.65, h * 0.34), linePaint);
-    canvas.drawLine(Offset(w * 0.22, h * 0.48), Offset(w * 0.55, h * 0.48), linePaint);
-    canvas.drawLine(Offset(w * 0.22, h * 0.62), Offset(w * 0.45, h * 0.62), linePaint);
-
-    final ruler = Path()
-      ..moveTo(w * 0.54, h * 0.74)
-      ..lineTo(w * 0.86, h * 0.74)
-      ..lineTo(w * 0.86, h * 0.42)
+    final bell = Path()
+      ..moveTo(w * 0.34, h * 0.61)
+      ..quadraticBezierTo(w * 0.36, h * 0.34, w * 0.5, h * 0.33)
+      ..quadraticBezierTo(w * 0.64, h * 0.34, w * 0.66, h * 0.61)
+      ..lineTo(w * 0.69, h * 0.65)
+      ..lineTo(w * 0.31, h * 0.65)
       ..close();
-    canvas.drawPath(
-      ruler,
-      Paint()..color = MeridianColors.brass.withOpacity(0.22),
+    canvas.drawPath(bell, Paint()..color = MeridianColors.navyDeep);
+
+    canvas.drawCircle(
+      Offset(w * 0.5, h * 0.70),
+      w * 0.045,
+      Paint()..color = MeridianColors.brassLight,
     );
-    canvas.drawPath(
-      ruler,
-      Paint()
-        ..color = MeridianColors.brass
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.8,
+    canvas.drawCircle(
+      Offset(w * 0.66, h * 0.35),
+      w * 0.065,
+      Paint()..color = MeridianColors.crimsonAlert,
     );
   }
 

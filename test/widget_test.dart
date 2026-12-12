@@ -671,7 +671,7 @@ void main() {
     });
 
     testWidgets(
-        'Home Employee section displays employee details and supports deletion',
+        'Employee list hides sensitive/extra details and clicking employee opens User Name, Mail ID, Phone Number, Profile & Delete',
         (tester) async {
       tester.view.physicalSize = const Size(1280, 860);
       tester.view.devicePixelRatio = 1.0;
@@ -686,6 +686,7 @@ void main() {
           name: 'Ravi Engineer',
           username: 'ravi',
           contact: 'ravi@meridian.in',
+          phone: '9876543210',
           role: UserRole.manager,
           password: 'Ravi@123',
           pin: '5839',
@@ -702,11 +703,29 @@ void main() {
       expect(find.text('Employees (1)'), findsOneWidget);
       expect(find.text('Add Employee'), findsNothing);
       expect(find.text('Ravi Engineer'), findsOneWidget);
-      expect(find.text('ravi'), findsOneWidget);
-      expect(find.text('ravi@meridian.in'), findsOneWidget);
+      // Hidden on list card: no email, no added date, no operation control, no password/PIN
+      expect(find.text('ravi@meridian.in'), findsNothing);
+      expect(find.textContaining('Added '), findsNothing);
+      expect(find.textContaining('Operations control'), findsNothing);
+      expect(find.textContaining('Ravi@123'), findsNothing);
+      expect(find.textContaining('5839'), findsNothing);
       expect(find.text('Delete'), findsOneWidget);
 
-      await tester.tap(find.text('Delete'));
+      // Tap employee name -> opens full detail dialog without password/PIN
+      await tester.tap(find.text('Ravi Engineer'));
+      await tester.pumpAndSettle();
+      expect(find.text('User Name'), findsOneWidget);
+      expect(find.text('@ravi'), findsOneWidget);
+      expect(find.text('Mail ID'), findsOneWidget);
+      expect(find.text('ravi@meridian.in'), findsOneWidget);
+      expect(find.text('Phone Number'), findsOneWidget);
+      expect(find.text('9876543210'), findsOneWidget);
+      expect(find.text('Profile'), findsOneWidget);
+      expect(find.textContaining('Ravi@123'), findsNothing);
+      expect(find.textContaining('5839'), findsNothing);
+
+      // Delete directly from detail modal
+      await tester.tap(find.text('Delete').last);
       await tester.pumpAndSettle();
 
       expect(find.text('Delete Employee Profile?'), findsOneWidget);
@@ -715,6 +734,12 @@ void main() {
 
       expect(find.text('Employees (0)'), findsOneWidget);
       expect(find.text('Ravi Engineer'), findsNothing);
+
+      // Verify responsive tablet & TV viewports render cleanly with zero overflow
+      tester.view.physicalSize = const Size(768, 1024);
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(2560, 1440);
+      await tester.pumpAndSettle();
 
       await tester.pumpWidget(const SizedBox.shrink());
       controller.dispose();

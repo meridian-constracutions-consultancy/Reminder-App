@@ -117,9 +117,14 @@ class TendersScreen extends StatelessWidget {
     final items = controller.filteredItems;
     final selected = controller.selectedTender;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isSplitPane = constraints.maxWidth >= 960;
+    return SafeArea(
+      top: false,
+      left: true,
+      right: true,
+      bottom: true,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isSplitPane = constraints.maxWidth >= 960;
 
         final listColumn = Column(
           children: [
@@ -259,41 +264,49 @@ class TendersScreen extends StatelessWidget {
           return listColumn;
         }
 
-        return Row(
-          children: [
-            Expanded(flex: 5, child: listColumn),
-            const VerticalDivider(
-              width: 1,
-              color: MeridianColors.borderSubtle,
+        return Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MeridianBreakpoints.maxContentWidth(constraints.maxWidth),
             ),
-            Expanded(
-              flex: 5,
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: selected == null
-                    ? const DraftingEmptyState(
-                        title: 'Select a Reminder',
-                        subtitle:
-                            'Click any reminder on the left to view its schedule and notification slots.',
-                      )
-                    : AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 220),
-                        child: TenderDetailView(
-                          key: ValueKey(selected.id),
-                          item: selected,
-                          canEdit: controller.canEditItem(selected),
-                          canDelete: controller.canDeleteItem,
-                          onEdit: () => onEditTender(selected),
-                          onToggleComplete: () =>
-                              controller.toggleCompleted(selected),
-                          onDelete: () => _confirmDelete(context, selected),
-                        ),
-                      ),
-              ),
+            child: Row(
+              children: [
+                Expanded(flex: 5, child: listColumn),
+                const VerticalDivider(
+                  width: 1,
+                  color: MeridianColors.borderSubtle,
+                ),
+                Expanded(
+                  flex: 5,
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: selected == null
+                        ? const DraftingEmptyState(
+                            title: 'Select a Reminder',
+                            subtitle:
+                                'Click any reminder on the left to view its schedule and notification slots.',
+                          )
+                        : AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 220),
+                            child: TenderDetailView(
+                              key: ValueKey(selected.id),
+                              item: selected,
+                              canEdit: controller.canEditItem(selected),
+                              canDelete: controller.canDeleteItem,
+                              onEdit: () => onEditTender(selected),
+                              onToggleComplete: () =>
+                                  controller.toggleCompleted(selected),
+                              onDelete: () => _confirmDelete(context, selected),
+                            ),
+                          ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         );
-      },
+        },
+      ),
     );
   }
 }

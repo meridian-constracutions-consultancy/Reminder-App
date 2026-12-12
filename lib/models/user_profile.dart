@@ -44,6 +44,7 @@ class UserProfile {
   final String name;
   final String username;
   final String contact; // Mail ID or Mobile Number
+  final String phone;
   final UserRole role;
   final String passwordSalt;
   final String passwordHash;
@@ -59,6 +60,7 @@ class UserProfile {
     required this.name,
     required this.username,
     required this.contact,
+    this.phone = '',
     required this.role,
     required this.passwordSalt,
     required this.passwordHash,
@@ -70,11 +72,25 @@ class UserProfile {
     required this.createdAt,
   });
 
+  String get displayEmail {
+    if (contact.contains('@')) return contact;
+    return 'Not provided';
+  }
+
+  String get displayPhone {
+    if (phone.trim().isNotEmpty) return phone.trim();
+    if (!contact.contains('@') && contact.trim().isNotEmpty) {
+      return contact.trim();
+    }
+    return 'Not provided';
+  }
+
   bool matchesIdentifier(String rawId) {
     final q = rawId.trim().toLowerCase();
     if (q.isEmpty) return false;
     return username.trim().toLowerCase() == q ||
-        contact.trim().toLowerCase() == q;
+        contact.trim().toLowerCase() == q ||
+        (phone.trim().isNotEmpty && phone.trim().toLowerCase() == q);
   }
 
   bool canEditItem(String itemCreatorId) {
@@ -92,6 +108,7 @@ class UserProfile {
     String? name,
     String? username,
     String? contact,
+    String? phone,
     UserRole? role,
     String? passwordSalt,
     String? passwordHash,
@@ -105,6 +122,7 @@ class UserProfile {
       name: name ?? this.name,
       username: username ?? this.username,
       contact: contact ?? this.contact,
+      phone: phone ?? this.phone,
       role: role ?? this.role,
       passwordSalt: passwordSalt ?? this.passwordSalt,
       passwordHash: passwordHash ?? this.passwordHash,
@@ -122,6 +140,7 @@ class UserProfile {
         'name': name,
         'username': username,
         'contact': contact,
+        'phone': phone,
         'role': role.name,
         'passwordSalt': passwordSalt,
         'passwordHash': passwordHash,
@@ -139,6 +158,7 @@ class UserProfile {
       name: json['name'] as String? ?? 'User',
       username: json['username'] as String? ?? '',
       contact: json['contact'] as String? ?? '',
+      phone: json['phone'] as String? ?? '',
       role: UserRole.fromString(json['role'] as String? ?? ''),
       passwordSalt: json['passwordSalt'] as String? ?? '',
       passwordHash: json['passwordHash'] as String? ?? '',
@@ -157,6 +177,7 @@ class UserProfile {
     required String name,
     required String username,
     required String contact,
+    String phone = '',
     required UserRole role,
     required String rawPassword,
     required String rawPin,
@@ -172,6 +193,7 @@ class UserProfile {
       name: SecurityService.sanitizeText(name),
       username: SecurityService.sanitizeText(username).toLowerCase(),
       contact: SecurityService.sanitizeText(contact).toLowerCase(),
+      phone: SecurityService.sanitizeText(phone),
       role: role,
       passwordSalt: pwdSalt,
       passwordHash: pwdHash,

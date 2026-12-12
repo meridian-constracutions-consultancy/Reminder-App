@@ -33,12 +33,24 @@ class DashboardScreen extends StatelessWidget {
     final upcomingAlerts = controller.upcomingNotifications.take(6).toList();
     final urgentList = [...overdue, ...today, ...tomorrow];
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= 900;
-        return ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
+    return SafeArea(
+      top: false,
+      left: true,
+      right: true,
+      bottom: true,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth >= 900;
+          final maxW = MeridianBreakpoints.maxContentWidth(constraints.maxWidth);
+          return ListView(
+            padding: MeridianBreakpoints.screenPadding(constraints.maxWidth),
+            children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: maxW),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
             AnimatedReveal(
               index: 0,
               child: Row(
@@ -175,9 +187,14 @@ class DashboardScreen extends StatelessWidget {
                 upcomingAlerts: upcomingAlerts,
               ),
             ],
-          ],
-        );
-      },
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

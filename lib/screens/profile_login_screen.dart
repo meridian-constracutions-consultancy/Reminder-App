@@ -96,27 +96,19 @@ class _ProfileLoginScreenState extends State<ProfileLoginScreen> {
     return Scaffold(
       backgroundColor: MeridianColors.paperCanvas,
       body: BlueprintBackdrop(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: AnimatedReveal(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: isSetup ? 520 : 460),
-                child: Container(
-                  padding: const EdgeInsets.all(26),
-                  decoration: BoxDecoration(
-                    color: MeridianColors.cardWhite,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: MeridianColors.borderSubtle),
-                    boxShadow: [
-                      BoxShadow(
-                        color: MeridianColors.navyDeep.withOpacity(0.08),
-                        blurRadius: 28,
-                        offset: const Offset(0, 12),
-                      ),
-                    ],
-                  ),
-                  child: Column(
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: MeridianBreakpoints.screenPadding(
+                MediaQuery.sizeOf(context).width,
+              ),
+              child: AnimatedReveal(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: isSetup ? 540 : 480),
+                  child: SoftGlassCard(
+                    padding: const EdgeInsets.all(28),
+                    borderRadius: 24,
+                    child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -184,7 +176,8 @@ class _ProfileLoginScreenState extends State<ProfileLoginScreen> {
                         _buildAdminSetupFields()
                       else
                         _buildLoginFields(),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

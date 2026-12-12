@@ -6,7 +6,7 @@ import '../widgets/blueprint_graphics.dart';
 import '../widgets/employee_directory_panel.dart';
 
 /// Dedicated Employee management section shown directly below Home in the
-/// navigation sidebar: lists employee names, details, and profile deletion.
+/// navigation sidebar: lists employee names, clickable details, and deletion.
 class EmployeesScreen extends StatelessWidget {
   final AppController controller;
   final VoidCallback? onCreateProfile;
@@ -19,21 +19,18 @@ class EmployeesScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(20),
+    return ResponsiveCanvas(
       children: [
         AnimatedReveal(
           index: 0,
-          child: Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [MeridianColors.cardWhite, MeridianColors.panelTint],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: MeridianColors.brassBorder),
+          child: SoftGlassCard(
+            padding: const EdgeInsets.all(24),
+            borderRadius: 24,
+            borderColor: MeridianColors.brassBorder,
+            gradient: const LinearGradient(
+              colors: [MeridianColors.cardWhite, MeridianColors.panelTint],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -57,7 +54,7 @@ class EmployeesScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'View registered Manager & Normal User employee details or remove profiles.',
+                      'Select any employee name to inspect User Name, Mail ID, Phone Number & Profile.',
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
                   ],

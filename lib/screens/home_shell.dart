@@ -201,7 +201,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           ),
         ];
 
-        final isWide = MediaQuery.of(context).size.width >= 840;
+        final screenWidth = MediaQuery.sizeOf(context).width;
+        final topInset = MediaQuery.paddingOf(context).top;
+        final isWide = !MeridianBreakpoints.isMobile(screenWidth);
+        final isExtendedRail = screenWidth >= 1080;
 
         return Listener(
           behavior: HitTestBehavior.translucent,
@@ -210,111 +213,125 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           child: Scaffold(
           backgroundColor: MeridianColors.paperCanvas,
           appBar: PreferredSize(
-            preferredSize: const Size.fromHeight(64),
+            preferredSize: Size.fromHeight(68 + topInset),
             child: Container(
-              height: 64,
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              decoration: const BoxDecoration(
-                color: MeridianColors.cardWhite,
-                border: Border(
+              decoration: BoxDecoration(
+                color: MeridianColors.frostedWhite,
+                border: const Border(
                   bottom: BorderSide(color: MeridianColors.borderSubtle),
                 ),
+                boxShadow: [
+                  BoxShadow(
+                    color: MeridianColors.navyDeep.withOpacity(0.03),
+                    blurRadius: 12,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
               ),
               child: SafeArea(
                 bottom: false,
-                child: Row(
-                  children: [
-                    const MeridianLogoMark(size: 36),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Meridian Constructions',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: MeridianColors.inkPrimary,
-                              letterSpacing: -0.2,
-                            ),
-                          ),
-                          Text(
-                            'MERIDIAN CONSTRUCTIONS REMINDER APP',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.0,
-                              color: MeridianColors.brass,
-                            ),
-                          ),
-                        ],
-                      ),
+                child: SizedBox(
+                  height: 68,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isWide ? 22 : 14,
                     ),
-                    InkWell(
-                      onTap: () => SecurityUsersDialog.show(context, c),
-                      borderRadius: BorderRadius.circular(20),
-                      child: Container(
-                        constraints: BoxConstraints(
-                          maxWidth: isWide ? 280 : 120,
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: MeridianColors.panelTint,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: MeridianColors.borderSubtle),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              c.currentRole.icon,
-                              size: 16,
-                              color: c.currentRole.color,
-                            ),
-                            const SizedBox(width: 5),
-                            Flexible(
-                              child: Text(
-                                isWide
-                                    ? '${c.currentUser!.name} • ${c.currentRole.label}'
-                                    : c.currentUser!.name,
+                    child: Row(
+                      children: [
+                        const MeridianLogoMark(size: 38),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Meridian Constructions',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
                                   color: MeridianColors.inkPrimary,
+                                  letterSpacing: -0.25,
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 4),
-                            const Icon(
-                              Icons.security_rounded,
-                              size: 14,
-                              color: MeridianColors.emeraldOk,
-                            ),
-                          ],
+                              Text(
+                                'MERIDIAN CONSTRUCTIONS REMINDER APP',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 1.0,
+                                  color: MeridianColors.brass,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
+                        InkWell(
+                          onTap: () => SecurityUsersDialog.show(context, c),
+                          borderRadius: BorderRadius.circular(22),
+                          child: Container(
+                            constraints: BoxConstraints(
+                              maxWidth: isWide ? 280 : 124,
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: MeridianColors.panelTint,
+                              borderRadius: BorderRadius.circular(22),
+                              border:
+                                  Border.all(color: MeridianColors.borderSubtle),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  c.currentRole.icon,
+                                  size: 16,
+                                  color: c.currentRole.color,
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    isWide
+                                        ? '${c.currentUser!.name} • ${c.currentRole.label}'
+                                        : c.currentUser!.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: MeridianColors.inkPrimary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                const Icon(
+                                  Icons.verified_user_rounded,
+                                  size: 14,
+                                  color: MeridianColors.emeraldOk,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        IconButton(
+                          tooltip: 'Sign Out',
+                          onPressed: c.lockSession,
+                          icon: const Icon(
+                            Icons.logout_rounded,
+                            color: MeridianColors.inkSecondary,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 6),
-                    IconButton(
-                      tooltip: 'Sign Out',
-                      onPressed: c.lockSession,
-                      icon: const Icon(
-                        Icons.logout_rounded,
-                        color: MeridianColors.inkSecondary,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -323,76 +340,89 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             child: Row(
               children: [
                 if (isWide)
-                  NavigationRail(
-                    backgroundColor: MeridianColors.cardWhite,
-                    selectedIndex: _tabIndex,
-                    onDestinationSelected: (i) => setState(() => _tabIndex = i),
-                    extended: MediaQuery.of(context).size.width >= 1120,
-                    indicatorColor: MeridianColors.brassSoftBg,
-                    selectedIconTheme: const IconThemeData(
-                      color: MeridianColors.navyDeep,
+                  SafeArea(
+                    top: false,
+                    right: false,
+                    child: NavigationRail(
+                      backgroundColor: MeridianColors.frostedWhite,
+                      selectedIndex: _tabIndex,
+                      onDestinationSelected: (i) =>
+                          setState(() => _tabIndex = i),
+                      extended: isExtendedRail,
+                      minExtendedWidth:
+                          MeridianBreakpoints.isTvOrUltrawide(screenWidth)
+                              ? 260
+                              : 224,
+                      indicatorColor: MeridianColors.brassSoftBg,
+                      selectedIconTheme: const IconThemeData(
+                        color: MeridianColors.navyDeep,
+                      ),
+                      unselectedIconTheme: const IconThemeData(
+                        color: MeridianColors.inkMuted,
+                      ),
+                      selectedLabelTextStyle: const TextStyle(
+                        color: MeridianColors.navyDeep,
+                        fontWeight: FontWeight.w800,
+                      ),
+                      unselectedLabelTextStyle: const TextStyle(
+                        color: MeridianColors.inkSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      leading: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 16,
+                          horizontal: 10,
+                        ),
+                        child: FloatingActionButton.extended(
+                          heroTag: 'rail_fab',
+                          elevation: 1,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          backgroundColor: MeridianColors.navyDeep,
+                          foregroundColor: Colors.white,
+                          onPressed: () => _openTenderForm(),
+                          icon: const Icon(Icons.add_rounded),
+                          label: isExtendedRail
+                              ? const Text(
+                                  'ADD NEW REMINDER',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12.5,
+                                  ),
+                                )
+                              : const SizedBox.shrink(),
+                          isExtended: isExtendedRail,
+                        ),
+                      ),
+                      destinations: const [
+                        NavigationRailDestination(
+                          icon: Icon(Icons.home_outlined),
+                          selectedIcon: Icon(Icons.home_rounded),
+                          label: Text('Home'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.badge_outlined),
+                          selectedIcon: Icon(Icons.badge_rounded),
+                          label: Text('Employee'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.dashboard_outlined),
+                          selectedIcon: Icon(Icons.dashboard_rounded),
+                          label: Text('Dashboard'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.list_alt_outlined),
+                          selectedIcon: Icon(Icons.list_alt_rounded),
+                          label: Text('Reminder ALL list'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.calendar_month_outlined),
+                          selectedIcon: Icon(Icons.calendar_month_rounded),
+                          label: Text('Calendar'),
+                        ),
+                      ],
                     ),
-                    unselectedIconTheme: const IconThemeData(
-                      color: MeridianColors.inkMuted,
-                    ),
-                    selectedLabelTextStyle: const TextStyle(
-                      color: MeridianColors.navyDeep,
-                      fontWeight: FontWeight.w800,
-                    ),
-                    unselectedLabelTextStyle: const TextStyle(
-                      color: MeridianColors.inkSecondary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    leading: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 14,
-                        horizontal: 8,
-                      ),
-                      child: FloatingActionButton.extended(
-                        heroTag: 'rail_fab',
-                        backgroundColor: MeridianColors.navyDeep,
-                        foregroundColor: Colors.white,
-                        onPressed: () => _openTenderForm(),
-                        icon: const Icon(Icons.add_rounded),
-                        label: MediaQuery.of(context).size.width >= 1120
-                            ? const Text(
-                                'ADD NEW REMINDER',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 12.5,
-                                ),
-                              )
-                            : const SizedBox.shrink(),
-                        isExtended: MediaQuery.of(context).size.width >= 1120,
-                      ),
-                    ),
-                    destinations: const [
-                      NavigationRailDestination(
-                        icon: Icon(Icons.home_outlined),
-                        selectedIcon: Icon(Icons.home_rounded),
-                        label: Text('Home'),
-                      ),
-                      NavigationRailDestination(
-                        icon: Icon(Icons.badge_outlined),
-                        selectedIcon: Icon(Icons.badge_rounded),
-                        label: Text('Employee'),
-                      ),
-                      NavigationRailDestination(
-                        icon: Icon(Icons.dashboard_outlined),
-                        selectedIcon: Icon(Icons.dashboard_rounded),
-                        label: Text('Dashboard'),
-                      ),
-                      NavigationRailDestination(
-                        icon: Icon(Icons.list_alt_outlined),
-                        selectedIcon: Icon(Icons.list_alt_rounded),
-                        label: Text('Reminder ALL list'),
-                      ),
-                      NavigationRailDestination(
-                        icon: Icon(Icons.calendar_month_outlined),
-                        selectedIcon: Icon(Icons.calendar_month_rounded),
-                        label: Text('Calendar'),
-                      ),
-                    ],
                   ),
                 if (isWide)
                   const VerticalDivider(
@@ -401,9 +431,19 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   ),
                 Expanded(
                   child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 240),
+                    duration: const Duration(milliseconds: 260),
                     switchInCurve: Curves.easeOutCubic,
                     switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: (child, anim) => FadeTransition(
+                      opacity: anim,
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                          begin: const Offset(0.015, 0),
+                          end: Offset.zero,
+                        ).animate(anim),
+                        child: child,
+                      ),
+                    ),
                     child: pages[_tabIndex],
                   ),
                 ),
@@ -415,58 +455,74 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               : FloatingActionButton(
                   backgroundColor: MeridianColors.navyDeep,
                   foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
                   onPressed: () => _openTenderForm(),
                   child: const Icon(Icons.add_rounded, size: 28),
                 ),
           bottomNavigationBar: isWide
               ? null
-              : NavigationBar(
-                  backgroundColor: MeridianColors.cardWhite,
-                  indicatorColor: MeridianColors.brassSoftBg,
-                  selectedIndex: _tabIndex,
-                  onDestinationSelected: (i) => setState(() => _tabIndex = i),
-                  destinations: const [
-                    NavigationDestination(
-                      icon: Icon(Icons.home_outlined),
-                      selectedIcon: Icon(
-                        Icons.home_rounded,
-                        color: MeridianColors.navyDeep,
-                      ),
-                      label: 'Home',
+              : Container(
+                  decoration: const BoxDecoration(
+                    color: MeridianColors.frostedWhite,
+                    border: Border(
+                      top: BorderSide(color: MeridianColors.borderSubtle),
                     ),
-                    NavigationDestination(
-                      icon: Icon(Icons.badge_outlined),
-                      selectedIcon: Icon(
-                        Icons.badge_rounded,
-                        color: MeridianColors.navyDeep,
-                      ),
-                      label: 'Employee',
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    child: NavigationBar(
+                      backgroundColor: Colors.transparent,
+                      elevation: 0,
+                      indicatorColor: MeridianColors.brassSoftBg,
+                      selectedIndex: _tabIndex,
+                      onDestinationSelected: (i) =>
+                          setState(() => _tabIndex = i),
+                      destinations: const [
+                        NavigationDestination(
+                          icon: Icon(Icons.home_outlined),
+                          selectedIcon: Icon(
+                            Icons.home_rounded,
+                            color: MeridianColors.navyDeep,
+                          ),
+                          label: 'Home',
+                        ),
+                        NavigationDestination(
+                          icon: Icon(Icons.badge_outlined),
+                          selectedIcon: Icon(
+                            Icons.badge_rounded,
+                            color: MeridianColors.navyDeep,
+                          ),
+                          label: 'Employee',
+                        ),
+                        NavigationDestination(
+                          icon: Icon(Icons.dashboard_outlined),
+                          selectedIcon: Icon(
+                            Icons.dashboard_rounded,
+                            color: MeridianColors.navyDeep,
+                          ),
+                          label: 'Dashboard',
+                        ),
+                        NavigationDestination(
+                          icon: Icon(Icons.list_alt_outlined),
+                          selectedIcon: Icon(
+                            Icons.list_alt_rounded,
+                            color: MeridianColors.navyDeep,
+                          ),
+                          label: 'Reminder ALL list',
+                        ),
+                        NavigationDestination(
+                          icon: Icon(Icons.calendar_month_outlined),
+                          selectedIcon: Icon(
+                            Icons.calendar_month_rounded,
+                            color: MeridianColors.navyDeep,
+                          ),
+                          label: 'Calendar',
+                        ),
+                      ],
                     ),
-                    NavigationDestination(
-                      icon: Icon(Icons.dashboard_outlined),
-                      selectedIcon: Icon(
-                        Icons.dashboard_rounded,
-                        color: MeridianColors.navyDeep,
-                      ),
-                      label: 'Dashboard',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(Icons.list_alt_outlined),
-                      selectedIcon: Icon(
-                        Icons.list_alt_rounded,
-                        color: MeridianColors.navyDeep,
-                      ),
-                      label: 'Reminder ALL list',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(Icons.calendar_month_outlined),
-                      selectedIcon: Icon(
-                        Icons.calendar_month_rounded,
-                        color: MeridianColors.navyDeep,
-                      ),
-                      label: 'Calendar',
-                    ),
-                  ],
+                  ),
                 ),
           ),
         );

@@ -24,35 +24,25 @@ class HomeOverviewScreen extends StatelessWidget {
         ? '$todayCount due today • $tomorrowCount due tomorrow. Scheduled pop-up reminders are armed.'
         : 'All corporate, civil consultancy, tax, license, and tender reminders are ready.';
 
-    return ListView(
-      padding: const EdgeInsets.all(20),
+    return ResponsiveCanvas(
       children: [
         AnimatedReveal(
           index: 0,
-          child: Container(
-            padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [
-                  MeridianColors.cardWhite,
-                  MeridianColors.panelTint,
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: MeridianColors.brassBorder),
-              boxShadow: [
-                BoxShadow(
-                  color: MeridianColors.navyDeep.withOpacity(0.05),
-                  blurRadius: 16,
-                  offset: const Offset(0, 6),
-                ),
+          child: SoftGlassCard(
+            padding: const EdgeInsets.all(24),
+            borderRadius: 24,
+            borderColor: MeridianColors.brassBorder,
+            gradient: const LinearGradient(
+              colors: [
+                MeridianColors.cardWhite,
+                MeridianColors.panelTint,
               ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final narrow = constraints.maxWidth < 640;
+                final narrow = constraints.maxWidth < 620;
                 final titleCol = Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -104,10 +94,10 @@ class HomeOverviewScreen extends StatelessWidget {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Expanded(flex: 5, child: titleCol),
+                    Expanded(flex: 6, child: titleCol),
                     const SizedBox(width: 16),
                     Expanded(
-                      flex: 6,
+                      flex: 5,
                       child: Align(
                         alignment: Alignment.centerRight,
                         child: actions,
@@ -120,7 +110,7 @@ class HomeOverviewScreen extends StatelessWidget {
           ),
         ),
         if (controller.visibleItems.isEmpty) ...[
-          const SizedBox(height: 18),
+          const SizedBox(height: 22),
           DraftingEmptyState(
             title: 'Your Meridian Reminder Desk is Ready',
             subtitle:

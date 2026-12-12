@@ -775,6 +775,7 @@ class AppController extends ChangeNotifier {
     required String name,
     required String username,
     required String contact,
+    String phone = '',
     required UserRole role,
     required String password,
     required String pin,
@@ -808,12 +809,22 @@ class AppController extends ChangeNotifier {
         message: 'Enter a valid Mail ID or 10-15 digit Mobile Number.',
       );
     }
+    final cleanPhone = SecurityService.sanitizeText(phone).trim();
+    if (cleanPhone.isNotEmpty && !RegExp(r'^\+?\d{10,15}$').hasMatch(cleanPhone)) {
+      return (
+        ok: false,
+        message: 'Enter a valid 10-15 digit Phone Number.',
+      );
+    }
     if (_userProfiles.any(
-      (u) => u.matchesIdentifier(cleanUsername) || u.matchesIdentifier(cleanContact),
+      (u) =>
+          u.matchesIdentifier(cleanUsername) ||
+          u.matchesIdentifier(cleanContact) ||
+          (cleanPhone.isNotEmpty && u.matchesIdentifier(cleanPhone)),
     )) {
       return (
         ok: false,
-        message: 'Username or Mail ID / Mobile Number already exists.',
+        message: 'Username, Mail ID, or Phone Number already exists.',
       );
     }
     final pwdCheck = SecurityService.validateStrongPassword(password);
@@ -830,6 +841,7 @@ class AppController extends ChangeNotifier {
       name: cleanName,
       username: cleanUsername,
       contact: cleanContact,
+      phone: cleanPhone,
       role: role,
       rawPassword: password,
       rawPin: pin.trim(),

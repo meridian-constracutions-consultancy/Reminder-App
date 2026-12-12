@@ -32,6 +32,7 @@ class _CreateProfileDialogState extends State<CreateProfileDialog> {
   final _nameCtrl = TextEditingController();
   final _usernameCtrl = TextEditingController();
   final _contactCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
   final _pwdCtrl = TextEditingController();
   final _pinCtrl = TextEditingController();
   UserRole _selectedRole = UserRole.manager;
@@ -46,6 +47,7 @@ class _CreateProfileDialogState extends State<CreateProfileDialog> {
     _nameCtrl.dispose();
     _usernameCtrl.dispose();
     _contactCtrl.dispose();
+    _phoneCtrl.dispose();
     _pwdCtrl.dispose();
     _pinCtrl.dispose();
     super.dispose();
@@ -297,6 +299,16 @@ class _CreateProfileDialogState extends State<CreateProfileDialog> {
                             ],
                           ),
                           const SizedBox(height: 10),
+                          TextField(
+                            controller: _phoneCtrl,
+                            keyboardType: TextInputType.phone,
+                            decoration: const InputDecoration(
+                              labelText: 'Phone Number (Optional)',
+                              hintText: 'Enter 10-15 digit phone number',
+                              prefixIcon: Icon(Icons.phone_outlined),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
                           Row(
                             children: [
                               Expanded(
@@ -335,6 +347,7 @@ class _CreateProfileDialogState extends State<CreateProfileDialog> {
                                 name: _nameCtrl.text,
                                 username: _usernameCtrl.text,
                                 contact: _contactCtrl.text,
+                                phone: _phoneCtrl.text,
                                 role: _selectedRole,
                                 password: _pwdCtrl.text,
                                 pin: _pinCtrl.text,
@@ -343,6 +356,7 @@ class _CreateProfileDialogState extends State<CreateProfileDialog> {
                                 _nameCtrl.clear();
                                 _usernameCtrl.clear();
                                 _contactCtrl.clear();
+                                _phoneCtrl.clear();
                                 _pwdCtrl.clear();
                                 _pinCtrl.clear();
                               }
@@ -386,7 +400,7 @@ class _CreateProfileDialogState extends State<CreateProfileDialog> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    '${u.name} (${u.role.label})',
+                                    u.name,
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w700,
                                       fontSize: 13.5,
@@ -394,7 +408,7 @@ class _CreateProfileDialogState extends State<CreateProfileDialog> {
                                     ),
                                   ),
                                   Text(
-                                    '@${u.username} • ${u.contact} • ${u.isActive ? 'Active' : 'Disabled'}',
+                                    '${u.role.label} • ${u.isActive ? 'Active' : 'Disabled'}',
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       fontSize: 11.5,
