@@ -83,7 +83,7 @@ class CloudSyncService {
       final normalized = normalizeEndpointUrl(origin);
       final res = await _client
           .get(Uri.parse('$normalized/api/config/public'))
-          .timeout(const Duration(seconds: 5));
+          .timeout(const Duration(seconds: 25));
       if (res.statusCode >= 200 && res.statusCode < 300) {
         final decoded = jsonDecode(res.body);
         if (decoded is Map<String, dynamic> && decoded['ok'] == true) {
@@ -340,7 +340,7 @@ class CloudSyncService {
               'items': localItems.map((e) => e.toJson()).toList(),
             }),
           )
-          .timeout(const Duration(seconds: 25));
+          .timeout(const Duration(seconds: 45));
 
       if (res.statusCode < 200 || res.statusCode >= 300) {
         return CloudSyncResult(
@@ -498,7 +498,7 @@ class CloudSyncService {
               'deletedIds': deletedIds,
             }),
           )
-          .timeout(const Duration(seconds: 25));
+          .timeout(const Duration(seconds: 45));
 
       if (res.statusCode < 200 || res.statusCode >= 300) {
         return (

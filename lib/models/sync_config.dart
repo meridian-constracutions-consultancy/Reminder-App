@@ -1,6 +1,11 @@
 class SyncConfig {
-  static const String _envBackendUrl =
-      String.fromEnvironment('MERIDIAN_API_URL', defaultValue: '');
+  static const String defaultBackendUrl =
+      'https://reminder-app-m9rt.onrender.com';
+
+  static const String _envBackendUrl = String.fromEnvironment(
+    'MERIDIAN_API_URL',
+    defaultValue: defaultBackendUrl,
+  );
   static const String _envApiKey =
       String.fromEnvironment('MERIDIAN_API_KEY', defaultValue: '');
 

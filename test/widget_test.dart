@@ -862,6 +862,42 @@ void main() {
       final directProbe = await directService.testConnection(directCfg);
       expect(directProbe.ok, isTrue);
       expect(directProbe.message, contains('Connected directly to Turso DB'));
+
+      expect(
+        SyncConfig.defaultBackendUrl,
+        'https://reminder-app-m9rt.onrender.com',
+      );
+      expect(
+        const SyncConfig().backendUrl,
+        'https://reminder-app-m9rt.onrender.com',
+      );
+      final openMock = MockClient((req) async {
+        if (req.url.path == '/api/config/public') {
+          return http.Response(
+            jsonEncode({'ok': true, 'requiresApiKey': false}),
+            200,
+          );
+        }
+        if (req.url.path == '/api/reminders/sync') {
+          return http.Response(
+            jsonEncode({'ok': true, 'pushedCount': 1, 'items': []}),
+            200,
+          );
+        }
+        return http.Response('Not found', 404);
+      });
+      final openService = CloudSyncService(client: openMock);
+      final publicProbe = await openService.probePublicOrigin(
+        SyncConfig.defaultBackendUrl,
+      );
+      expect(publicProbe.ok, isTrue);
+      expect(publicProbe.requiresApiKey, isFalse);
+      final openCfg = const SyncConfig().copyWith(
+        allowOpenSameOrigin: !publicProbe.requiresApiKey,
+      );
+      expect(openCfg.isConfigured, isTrue);
+      final openSync = await openService.sync([item], openCfg);
+      expect(openSync.success, isTrue);
     });
 
     test('Persistent login rate limit locks out and auto-lock settings persist',

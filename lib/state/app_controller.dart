@@ -96,6 +96,7 @@ class AppController extends ChangeNotifier {
 
   Timer? _schedulerTimer;
   Timer? _idleLockTimer;
+  Timer? _backgroundSyncTimer;
   StreamSubscription<TriggeredAlertEvent>? _alertSub;
   StreamSubscription<String>? _tapSub;
 
@@ -246,16 +247,25 @@ class AppController extends ChangeNotifier {
     _firedRuleKeys = await _storage.loadFiredRuleKeys();
     _userProfiles = await _storage.loadUserProfiles();
 
-    // Auto-connect when the Web frontend is served directly from the Render backend
-    if (kIsWeb &&
-        _enablePlatformServices &&
-        !_syncConfig.isConfigured &&
-        Uri.base.host.isNotEmpty) {
-      final probe = await _cloudSync.probePublicOrigin(Uri.base.origin);
+    // Auto-connect APK, Windows EXE, and Web builds to the deployed Render backend
+    if (_enablePlatformServices && !_syncConfig.isConfigured) {
+      final candidateOrigin = _syncConfig.backendUrl.isNotEmpty
+          ? _syncConfig.backendUrl
+          : (kIsWeb && Uri.base.host.isNotEmpty
+              ? Uri.base.origin
+              : SyncConfig.defaultBackendUrl);
+      final probe = await _cloudSync.probePublicOrigin(candidateOrigin);
       if (probe.ok) {
         _syncConfig = _syncConfig.copyWith(
-          supabaseUrl: Uri.base.origin,
+          supabaseUrl: candidateOrigin,
           allowOpenSameOrigin: !probe.requiresApiKey,
+        );
+        await _storage.saveSyncConfig(_syncConfig);
+      } else if (candidateOrigin == SyncConfig.defaultBackendUrl &&
+          _syncConfig.apiKey.isEmpty) {
+        _syncConfig = _syncConfig.copyWith(
+          supabaseUrl: candidateOrigin,
+          allowOpenSameOrigin: true,
         );
         await _storage.saveSyncConfig(_syncConfig);
       }
@@ -353,6 +363,16 @@ class AppController extends ChangeNotifier {
         const Duration(seconds: 15),
         (_) => _checkDueReminders(),
       );
+
+      _backgroundSyncTimer?.cancel();
+      _backgroundSyncTimer = Timer.periodic(
+        const Duration(minutes: 2),
+        (_) {
+          if (_syncConfig.isConfigured && _syncConfig.autoSync) {
+            unawaited(syncNow());
+          }
+        },
+      );
     }
 
     await runLifecycleMaintenance();
@@ -366,7 +386,9 @@ class AppController extends ChangeNotifier {
     }
     notifyListeners();
 
-    if (_syncConfig.isConfigured && _syncConfig.autoSync) {
+    if (_enablePlatformServices &&
+        _syncConfig.isConfigured &&
+        _syncConfig.autoSync) {
       unawaited(syncNow());
     }
   }
@@ -440,7 +462,9 @@ class AppController extends ChangeNotifier {
     );
     _resetIdleLockTimer();
     notifyListeners();
-    if (_syncConfig.isConfigured && _syncConfig.autoSync) {
+    if (_enablePlatformServices &&
+        _syncConfig.isConfigured &&
+        _syncConfig.autoSync) {
       unawaited(syncNow());
     }
     return (ok: true, message: 'Admin profile registered. Welcome, ${admin.name}!');
@@ -569,6 +593,11 @@ class AppController extends ChangeNotifier {
     );
     _resetIdleLockTimer();
     notifyListeners();
+    if (_enablePlatformServices &&
+        _syncConfig.isConfigured &&
+        _syncConfig.autoSync) {
+      unawaited(syncNow());
+    }
     return (
       ok: true,
       message: 'Signed in as ${activeProfile.name} (${activeProfile.role.label}).',
@@ -627,6 +656,11 @@ class AppController extends ChangeNotifier {
       lockSession(dueToInactivity: true);
     } else {
       recordUserActivity(forcePersist: true, referenceNow: now);
+      if (_enablePlatformServices &&
+          _syncConfig.isConfigured &&
+          _syncConfig.autoSync) {
+        unawaited(syncNow());
+      }
     }
   }
 
@@ -881,7 +915,9 @@ class AppController extends ChangeNotifier {
       detail: 'Created ${created.name} (${role.label}) with salted PBKDF2 hash.',
     );
     notifyListeners();
-    if (_syncConfig.isConfigured && _syncConfig.autoSync) {
+    if (_enablePlatformServices &&
+        _syncConfig.isConfigured &&
+        _syncConfig.autoSync) {
       unawaited(syncNow());
     }
     return (ok: true, message: 'Created ${created.name} (${role.label}).');
@@ -980,7 +1016,9 @@ class AppController extends ChangeNotifier {
       detail: 'Deleted employee profile "$removedName".',
     );
     notifyListeners();
-    if (_syncConfig.isConfigured && _syncConfig.autoSync) {
+    if (_enablePlatformServices &&
+        _syncConfig.isConfigured &&
+        _syncConfig.autoSync) {
       unawaited(syncNow());
     }
     return (ok: true, message: 'Removed user $removedName.');
@@ -1105,7 +1143,9 @@ class AppController extends ChangeNotifier {
 
     _selectedTenderId = sanitized.id;
     await _persistAndReschedule();
-    if (_syncConfig.isConfigured && _syncConfig.autoSync) {
+    if (_enablePlatformServices &&
+        _syncConfig.isConfigured &&
+        _syncConfig.autoSync) {
       unawaited(syncNow());
     }
     return sanitized;
@@ -1143,7 +1183,9 @@ class AppController extends ChangeNotifier {
       _selectedTenderId = activeItems.isNotEmpty ? activeItems.first.id : null;
     }
     await _persistAndReschedule();
-    if (_syncConfig.isConfigured && _syncConfig.autoSync) {
+    if (_enablePlatformServices &&
+        _syncConfig.isConfigured &&
+        _syncConfig.autoSync) {
       unawaited(syncNow());
     }
     return true;
@@ -1423,6 +1465,7 @@ class AppController extends ChangeNotifier {
   void dispose() {
     _schedulerTimer?.cancel();
     _idleLockTimer?.cancel();
+    _backgroundSyncTimer?.cancel();
     _alertSub?.cancel();
     _tapSub?.cancel();
     _notifications.dispose();
