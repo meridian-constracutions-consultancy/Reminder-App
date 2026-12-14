@@ -79,6 +79,17 @@ class TenderDetailView extends StatelessWidget {
                               text: 'Tender ID: ${item.referenceNo}',
                               color: MeridianColors.brass,
                             ),
+                          if (item.visibleToUserIds.isNotEmpty)
+                            _Badge(
+                              text:
+                                  'Shared with ${item.visibleToUserIds.length} profile${item.visibleToUserIds.length == 1 ? '' : 's'}',
+                              color: MeridianColors.navyDeep,
+                            ),
+                          if (item.createdByName.trim().isNotEmpty)
+                            _Badge(
+                              text: 'By ${item.createdByName}',
+                              color: MeridianColors.inkSecondary,
+                            ),
                         ],
                       ),
                       const SizedBox(height: 10),

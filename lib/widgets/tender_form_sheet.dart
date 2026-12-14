@@ -8,12 +8,14 @@ import 'package:uuid/uuid.dart';
 
 import '../models/reminder_rule.dart';
 import '../models/tender_item.dart';
+import '../models/user_profile.dart';
 import '../theme/meridian_theme.dart';
 
 class TenderFormSheet extends StatefulWidget {
   final TenderItem? existing;
   final int defaultNotifyHour;
   final int defaultNotifyMinute;
+  final List<UserProfile> shareableUsers;
   final Future<void> Function({
     required NotificationTunePreset preset,
     String customTunePath,
@@ -25,6 +27,7 @@ class TenderFormSheet extends StatefulWidget {
     this.existing,
     required this.defaultNotifyHour,
     required this.defaultNotifyMinute,
+    this.shareableUsers = const [],
     this.onPreviewTune,
   });
 
@@ -33,6 +36,7 @@ class TenderFormSheet extends StatefulWidget {
     TenderItem? existing,
     required int defaultNotifyHour,
     required int defaultNotifyMinute,
+    List<UserProfile> shareableUsers = const [],
     Future<void> Function({
       required NotificationTunePreset preset,
       String customTunePath,
@@ -55,6 +59,7 @@ class TenderFormSheet extends StatefulWidget {
               existing: existing,
               defaultNotifyHour: defaultNotifyHour,
               defaultNotifyMinute: defaultNotifyMinute,
+              shareableUsers: shareableUsers,
               onPreviewTune: onPreviewTune,
             ),
           ),
@@ -72,6 +77,7 @@ class TenderFormSheet extends StatefulWidget {
               existing: existing,
               defaultNotifyHour: defaultNotifyHour,
               defaultNotifyMinute: defaultNotifyMinute,
+              shareableUsers: shareableUsers,
               onPreviewTune: onPreviewTune,
             ),
           ),
@@ -106,6 +112,7 @@ class _TenderFormSheetState extends State<TenderFormSheet> {
   late ReminderBeforePreset _beforePreset;
   late List<ReminderRule> _slots;
   late NotificationTunePreset _tunePreset;
+  late List<String> _visibleToUserIds;
   String _customTuneName = '';
   String _customTunePath = '';
   String _customTuneBase64 = '';
@@ -127,6 +134,7 @@ class _TenderFormSheetState extends State<TenderFormSheet> {
 
     _category = e?.category ?? TenderCategory.tenderReminder;
     _tunePreset = e?.tunePreset ?? NotificationTunePreset.meridianBrass;
+    _visibleToUserIds = List<String>.from(e?.visibleToUserIds ?? const []);
     _customTuneName = e?.customTuneName ?? '';
     _customTunePath = e?.customTunePath ?? '';
     _customTuneBase64 = e?.customTuneBase64 ?? '';
@@ -374,6 +382,9 @@ class _TenderFormSheetState extends State<TenderFormSheet> {
       customTuneName: _customTuneName,
       customTunePath: _customTunePath,
       customTuneBase64: _customTuneBase64,
+      createdByUserId: e?.createdByUserId ?? '',
+      createdByName: e?.createdByName ?? '',
+      visibleToUserIds: _visibleToUserIds,
       reminders: _slots,
       createdAt: e?.createdAt ?? now,
       updatedAt: now,
@@ -1133,6 +1144,104 @@ class _TenderFormSheetState extends State<TenderFormSheet> {
                       ],
                     ),
                   ),
+                  if (widget.shareableUsers.isNotEmpty) ...[
+                    const SizedBox(height: 18),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: MeridianColors.panelTint,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: MeridianColors.borderSubtle,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.visibility_outlined,
+                                size: 18,
+                                color: MeridianColors.navyDeep,
+                              ),
+                              const SizedBox(width: 8),
+                              const Expanded(
+                                child: Text(
+                                  'Who Can See This Reminder?',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: MeridianColors.navyDeep,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () {
+                                  setState(() {
+                                    _visibleToUserIds = widget.shareableUsers
+                                        .map((u) => u.id)
+                                        .toList();
+                                  });
+                                },
+                                child: const Text('All'),
+                              ),
+                              TextButton(
+                                onPressed: () {
+                                  setState(() => _visibleToUserIds.clear());
+                                },
+                                child: const Text('Clear'),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Choose specific employee profiles who can view this reminder in addition to default role access.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: MeridianColors.inkMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: widget.shareableUsers.map((user) {
+                              final selected =
+                                  _visibleToUserIds.contains(user.id);
+                              return FilterChip(
+                                selected: selected,
+                                label: Text(
+                                  '${user.name} (${user.role.label})',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: selected
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: MeridianColors.navyDeep,
+                                  ),
+                                ),
+                                selectedColor: MeridianColors.brassSoftBg,
+                                checkmarkColor: MeridianColors.navyDeep,
+                                onSelected: (checked) {
+                                  setState(() {
+                                    if (checked) {
+                                      if (!_visibleToUserIds
+                                          .contains(user.id)) {
+                                        _visibleToUserIds.add(user.id);
+                                      }
+                                    } else {
+                                      _visibleToUserIds.remove(user.id);
+                                    }
+                                  });
+                                },
+                              );
+                            }).toList(),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

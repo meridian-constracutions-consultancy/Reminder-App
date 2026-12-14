@@ -162,20 +162,84 @@ class AppController extends ChangeNotifier {
   bool get isLoginLockedOut =>
       _lockoutUntil != null && DateTime.now().isBefore(_lockoutUntil!);
 
+  UserRole? _creatorRoleForItem(TenderItem item) {
+    if (item.createdByUserId.isEmpty) return null;
+    for (final u in _userProfiles) {
+      if (u.id == item.createdByUserId) return u.role;
+    }
+    return null;
+  }
+
   bool canEditItem(TenderItem item) {
     final user = _currentUser;
     if (user == null) return false;
-    return user.canEditItem(item.createdByUserId);
+    return user.canEditItem(
+      item.createdByUserId,
+      itemCreatorRole: _creatorRoleForItem(item),
+    );
+  }
+
+  bool canUserViewItem(TenderItem item) {
+    if (item.isDeleted) return false;
+    final user = _currentUser;
+    if (user == null) return true;
+    if (user.role == UserRole.admin) return true;
+    if (item.createdByUserId == user.id) return true;
+    if (item.visibleToUserIds.contains(user.id)) return true;
+    if (user.role == UserRole.manager) {
+      return _creatorRoleForItem(item) == UserRole.normalUser;
+    }
+    return false;
   }
 
   bool get canDeleteItem => _currentUser?.role.canDeleteReminder ?? false;
   bool get canClearAll => _currentUser?.role.canClearAllReminders ?? false;
   bool get canManageUsers => _currentUser?.role.canManageUsers ?? false;
+  bool get canViewEmployeeDirectory =>
+      _currentUser?.role.canViewEmployeeDirectory ?? false;
+  bool get canResetEmployeeCredentials =>
+      _currentUser?.role.canResetEmployeeCredentials ?? false;
   bool get canConfigureSecurity =>
       _currentUser?.role.canConfigureSecurity ?? false;
 
+  List<UserProfile> get visibleEmployeesForCurrentUser {
+    final role = currentRole;
+    if (role == UserRole.admin) {
+      return _userProfiles.where((u) => u.role != UserRole.admin).toList();
+    }
+    if (role == UserRole.manager) {
+      return _userProfiles
+          .where((u) => u.role == UserRole.normalUser)
+          .toList();
+    }
+    return const [];
+  }
+
+  List<UserProfile> get shareableUsersForCurrentUser {
+    final role = currentRole;
+    if (role == UserRole.admin) {
+      return _userProfiles
+          .where((u) => u.isActive && u.role != UserRole.admin)
+          .toList();
+    }
+    if (role == UserRole.manager) {
+      return _userProfiles
+          .where((u) => u.isActive && u.role == UserRole.normalUser)
+          .toList();
+    }
+    return const [];
+  }
+
+  bool canResetCredentialsFor(UserProfile target) {
+    if (currentRole == UserRole.admin) return target.role != UserRole.admin;
+    if (currentRole == UserRole.manager) {
+      return target.role == UserRole.normalUser;
+    }
+    return false;
+  }
+
   List<TenderItem> get visibleItems => _allItems
-      .where((e) => !e.isDeleted)
+      .where(canUserViewItem)
       .toList()
     ..sort((a, b) => a.dueDateTime.compareTo(b.dueDateTime));
 
@@ -414,7 +478,8 @@ class AppController extends ChangeNotifier {
   Future<({bool ok, String message})> registerInitialAdmin({
     required String name,
     required String username,
-    required String contact,
+    required String mobileNumber,
+    String email = '',
     required String password,
     required String confirmPassword,
     required String pin,
@@ -433,14 +498,15 @@ class AppController extends ChangeNotifier {
         message: 'Username must be 3-32 characters (letters, numbers, . _ -).',
       );
     }
-    final cleanContact = SecurityService.sanitizeText(contact).trim();
-    final isEmail = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(cleanContact);
-    final isMobile = RegExp(r'^\+?\d{10,15}$').hasMatch(cleanContact);
-    if (!isEmail && !isMobile) {
-      return (
-        ok: false,
-        message: 'Enter a valid Mail ID or 10-15 digit Mobile Number.',
-      );
+    final cleanMobile = SecurityService.sanitizeText(mobileNumber).trim();
+    final mobileCheck = SecurityService.validateIndianMobile(cleanMobile);
+    if (!mobileCheck.valid) {
+      return (ok: false, message: mobileCheck.reason);
+    }
+    final cleanEmail = SecurityService.sanitizeText(email).trim().toLowerCase();
+    final emailCheck = SecurityService.validateOptionalEmail(cleanEmail);
+    if (!emailCheck.valid) {
+      return (ok: false, message: emailCheck.reason);
     }
     final pwdCheck = SecurityService.validateStrongPassword(password);
     if (!pwdCheck.valid) {
@@ -459,7 +525,8 @@ class AppController extends ChangeNotifier {
       id: 'profile_admin',
       name: cleanName,
       username: cleanUsername,
-      contact: cleanContact,
+      contact: cleanEmail,
+      phone: cleanMobile,
       role: UserRole.admin,
       rawPassword: password,
       rawPin: pin.trim(),
@@ -1031,8 +1098,8 @@ class AppController extends ChangeNotifier {
   Future<({bool ok, String message})> createCustomUser({
     required String name,
     required String username,
-    required String contact,
-    String phone = '',
+    required String mobileNumber,
+    String email = '',
     required UserRole role,
     required String password,
     required String pin,
@@ -1057,31 +1124,25 @@ class AppController extends ChangeNotifier {
         message: 'Username must be 3-32 characters (letters, numbers, . _ -).',
       );
     }
-    final cleanContact = SecurityService.sanitizeText(contact).trim();
-    final isEmail = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(cleanContact);
-    final isMobile = RegExp(r'^\+?\d{10,15}$').hasMatch(cleanContact);
-    if (!isEmail && !isMobile) {
-      return (
-        ok: false,
-        message: 'Enter a valid Mail ID or 10-15 digit Mobile Number.',
-      );
+    final cleanMobile = SecurityService.sanitizeText(mobileNumber).trim();
+    final mobileCheck = SecurityService.validateIndianMobile(cleanMobile);
+    if (!mobileCheck.valid) {
+      return (ok: false, message: mobileCheck.reason);
     }
-    final cleanPhone = SecurityService.sanitizeText(phone).trim();
-    if (cleanPhone.isNotEmpty && !RegExp(r'^\+?\d{10,15}$').hasMatch(cleanPhone)) {
-      return (
-        ok: false,
-        message: 'Enter a valid 10-15 digit Phone Number.',
-      );
+    final cleanEmail = SecurityService.sanitizeText(email).trim().toLowerCase();
+    final emailCheck = SecurityService.validateOptionalEmail(cleanEmail);
+    if (!emailCheck.valid) {
+      return (ok: false, message: emailCheck.reason);
     }
     if (_userProfiles.any(
       (u) =>
           u.matchesIdentifier(cleanUsername) ||
-          u.matchesIdentifier(cleanContact) ||
-          (cleanPhone.isNotEmpty && u.matchesIdentifier(cleanPhone)),
+          u.matchesIdentifier(cleanMobile) ||
+          (cleanEmail.isNotEmpty && u.matchesIdentifier(cleanEmail)),
     )) {
       return (
         ok: false,
-        message: 'Username, Mail ID, or Phone Number already exists.',
+        message: 'Username, Mail ID, or Mobile Number already exists.',
       );
     }
     final pwdCheck = SecurityService.validateStrongPassword(password);
@@ -1097,8 +1158,8 @@ class AppController extends ChangeNotifier {
       id: 'user_${_uuid.v4()}',
       name: cleanName,
       username: cleanUsername,
-      contact: cleanContact,
-      phone: cleanPhone,
+      contact: cleanEmail,
+      phone: cleanMobile,
       role: role,
       rawPassword: password,
       rawPin: pin.trim(),
@@ -1171,15 +1232,21 @@ class AppController extends ChangeNotifier {
     required String userId,
     required String newPin,
   }) async {
-    if (!canManageUsers) {
-      return (ok: false, message: 'Permission denied: Admin required.');
+    if (!canResetEmployeeCredentials) {
+      return (ok: false, message: 'Permission denied.');
+    }
+    final idx = _userProfiles.indexWhere((u) => u.id == userId);
+    if (idx < 0) return (ok: false, message: 'User not found.');
+    if (!canResetCredentialsFor(_userProfiles[idx])) {
+      return (
+        ok: false,
+        message: 'Permission denied: cannot reset credentials for this role.',
+      );
     }
     final pinCheck = SecurityService.validateStrongPin(newPin);
     if (!pinCheck.valid) {
       return (ok: false, message: pinCheck.reason);
     }
-    final idx = _userProfiles.indexWhere((u) => u.id == userId);
-    if (idx < 0) return (ok: false, message: 'User not found.');
     final newSalt = SecurityService.generateSalt();
     final newHash = SecurityService.hashPasscode(newPin.trim(), newSalt);
     _userProfiles[idx] = _userProfiles[idx].copyWith(
@@ -1219,15 +1286,21 @@ class AppController extends ChangeNotifier {
     required String userId,
     required String newPassword,
   }) async {
-    if (!canManageUsers) {
-      return (ok: false, message: 'Permission denied: Admin required.');
+    if (!canResetEmployeeCredentials) {
+      return (ok: false, message: 'Permission denied.');
+    }
+    final idx = _userProfiles.indexWhere((u) => u.id == userId);
+    if (idx < 0) return (ok: false, message: 'User not found.');
+    if (!canResetCredentialsFor(_userProfiles[idx])) {
+      return (
+        ok: false,
+        message: 'Permission denied: cannot reset credentials for this role.',
+      );
     }
     final pwdCheck = SecurityService.validateStrongPassword(newPassword);
     if (!pwdCheck.valid) {
       return (ok: false, message: pwdCheck.reason);
     }
-    final idx = _userProfiles.indexWhere((u) => u.id == userId);
-    if (idx < 0) return (ok: false, message: 'User not found.');
     final newSalt = SecurityService.generateSalt();
     final newHash = SecurityService.hashPasscode(newPassword, newSalt);
     _userProfiles[idx] = _userProfiles[idx].copyWith(
@@ -1358,7 +1431,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> _checkDueReminders() async {
     final triggered = await _notifications.evaluateDueReminders(
-      items: _allItems,
+      items: visibleItems,
       alreadyFiredKeys: _firedRuleKeys,
     );
     if (triggered.isNotEmpty) {
@@ -1448,8 +1521,25 @@ class AppController extends ChangeNotifier {
 
     if (idx >= 0 && !canEditItem(_allItems[idx]) && _currentUser != null) {
       throw StateError(
-        'Permission denied: Normal User can only edit their own reminders.',
+        'Permission denied: you do not have access to edit this reminder.',
       );
+    }
+
+    final allowedShareTargets = {
+      for (final u in shareableUsersForCurrentUser) u.id,
+    };
+    final List<String> sanitizedVisibleTo;
+    if (currentRole == UserRole.admin || currentRole == UserRole.manager) {
+      sanitizedVisibleTo = item.visibleToUserIds
+          .where((id) =>
+              allowedShareTargets.contains(id) ||
+              (idx >= 0 && _allItems[idx].visibleToUserIds.contains(id)))
+          .toSet()
+          .toList();
+    } else {
+      sanitizedVisibleTo = idx >= 0
+          ? _allItems[idx].visibleToUserIds
+          : const [];
     }
 
     final sanitized = item.copyWith(
@@ -1458,6 +1548,7 @@ class AppController extends ChangeNotifier {
       clientName: SecurityService.sanitizeText(item.clientName),
       location: SecurityService.sanitizeText(item.location),
       customCategoryName: SecurityService.sanitizeText(item.customCategoryName),
+      visibleToUserIds: sanitizedVisibleTo,
       createdByUserId: item.createdByUserId.isNotEmpty
           ? item.createdByUserId
           : (_currentUser?.id ?? 'profile_admin'),
@@ -1506,6 +1597,7 @@ class AppController extends ChangeNotifier {
     if (_currentUser != null && !canDeleteItem) return false;
     final idx = _allItems.indexWhere((e) => e.id == id);
     if (idx < 0) return false;
+    if (_currentUser != null && !canEditItem(_allItems[idx])) return false;
     final now = DateTime.now();
     _allItems[idx] = _allItems[idx].copyWith(
       updatedAt: now,
@@ -1807,7 +1899,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> _persistAndReschedule() async {
     await _storage.saveTenders(_allItems);
-    await _notifications.syncScheduledNotifications(_allItems);
+    await _notifications.syncScheduledNotifications(visibleItems);
     notifyListeners();
   }
 

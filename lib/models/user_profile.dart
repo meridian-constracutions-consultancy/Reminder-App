@@ -20,6 +20,10 @@ enum UserRole {
   bool get canClearAllReminders => this == UserRole.admin;
   bool get canMarkComplete => true;
   bool get canManageUsers => this == UserRole.admin;
+  bool get canViewEmployeeDirectory =>
+      this == UserRole.admin || this == UserRole.manager;
+  bool get canResetEmployeeCredentials =>
+      this == UserRole.admin || this == UserRole.manager;
   bool get canConfigureSecurity => this == UserRole.admin;
 
   String get permissionSummary => switch (this) {
@@ -106,8 +110,15 @@ class UserProfile {
         (phone.trim().isNotEmpty && phone.trim().toLowerCase() == q);
   }
 
-  bool canEditItem(String itemCreatorId) {
-    if (role.canEditAnyReminder) return true;
+  bool canEditItem(
+    String itemCreatorId, {
+    UserRole? itemCreatorRole,
+  }) {
+    if (role == UserRole.admin) return true;
+    if (role == UserRole.manager) {
+      if (itemCreatorId == id) return true;
+      return itemCreatorRole == UserRole.normalUser;
+    }
     return itemCreatorId.isNotEmpty && itemCreatorId == id;
   }
 

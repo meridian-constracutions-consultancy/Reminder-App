@@ -237,7 +237,8 @@ void main() {
       final badPin = await controller.registerInitialAdmin(
         name: 'Rajesh Patel',
         username: 'rajesh',
-        contact: 'rajesh@meridian.in',
+        mobileNumber: '9876543210',
+        email: 'rajesh@meridian.in',
         password: 'Abc@123',
         confirmPassword: 'Abc@123',
         pin: '1234',
@@ -248,7 +249,8 @@ void main() {
       final setupOk = await controller.registerInitialAdmin(
         name: 'Rajesh Patel',
         username: 'rajesh',
-        contact: 'rajesh@meridian.in',
+        mobileNumber: '9876543210',
+        email: 'rajesh@meridian.in',
         password: 'Abc@123',
         confirmPassword: 'Abc@123',
         pin: '4829',
@@ -261,7 +263,8 @@ void main() {
       final badAdmin = await controller.createCustomUser(
         name: 'Extra Admin',
         username: 'extraadmin',
-        contact: 'extra@meridian.in',
+        mobileNumber: '9876543211',
+        email: 'extra@meridian.in',
         role: UserRole.admin,
         password: 'Abc@123',
         pin: '5839',
@@ -269,7 +272,7 @@ void main() {
       expect(badAdmin.ok, isFalse);
 
       // Admin creates an item, a Manager, and a Normal User
-      await controller.saveTender(
+      final adminItem = await controller.saveTender(
         TenderItem(
           id: 'admin-item',
           title: 'Admin Tender',
@@ -282,7 +285,7 @@ void main() {
       final mgrRes = await controller.createCustomUser(
         name: 'Priya Nair',
         username: 'priya',
-        contact: '9876543210',
+        mobileNumber: '9876543212',
         role: UserRole.manager,
         password: 'Mgr@456',
         pin: '6194',
@@ -292,7 +295,8 @@ void main() {
       final userRes = await controller.createCustomUser(
         name: 'Site Engineer A',
         username: 'siteeng',
-        contact: 'site@meridian.in',
+        mobileNumber: '9876543213',
+        email: 'site@meridian.in',
         role: UserRole.normalUser,
         password: 'Usr@789',
         pin: '7391',
@@ -311,7 +315,7 @@ void main() {
       // Switch to Manager via Mobile Number + PIN -> verify first-time reset
       controller.lockSession();
       final mgrAuth = await controller.authenticateWithId(
-        identifier: '9876543210',
+        identifier: '9876543212',
         secret: '6194',
         usePin: true,
       );
@@ -327,7 +331,7 @@ void main() {
 
       controller.lockSession();
       final reLogin = await controller.authenticateWithId(
-        identifier: '9876543210',
+        identifier: '9876543212',
         secret: '8392',
         usePin: true,
       );
@@ -346,10 +350,9 @@ void main() {
       );
       expect(staffAuth.ok, isTrue);
       expect(controller.canDeleteItem, isFalse);
+      expect(controller.visibleItems.any((e) => e.id == 'admin-item'), isFalse);
       expect(
-        controller.canEditItem(
-          controller.visibleItems.firstWhere((e) => e.id == 'admin-item'),
-        ),
+        controller.canEditItem(adminItem),
         isFalse,
       );
       final ownItem = await controller.saveTender(
@@ -410,7 +413,11 @@ void main() {
         'owner',
       );
       await tester.enterText(
-        find.widgetWithText(TextField, 'Enter Mail ID / Mobile Number *'),
+        find.widgetWithText(TextField, 'Mobile Number *'),
+        '9876543210',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Mail ID (Optional)'),
         'owner@meridian.in',
       );
       await tester.enterText(
@@ -460,6 +467,7 @@ void main() {
       await tester.tap(find.text('Create Profile'));
       await tester.pumpAndSettle();
       expect(find.text('Add Manager Profile or Normal User Profile'), findsOneWidget);
+      expect(find.text('REGISTERED PROFILES'), findsNothing);
       await tester.tap(find.text('Manager Profile').last);
       await tester.pumpAndSettle();
       expect(find.text('Manager Profile'), findsWidgets);
@@ -501,7 +509,7 @@ void main() {
       final createRes = await controller.createCustomUser(
         name: 'Amit Site',
         username: 'amit',
-        contact: '9123456780',
+        mobileNumber: '9123456780',
         role: UserRole.normalUser,
         password: 'Temp@123',
         pin: '5839',
@@ -768,7 +776,8 @@ void main() {
       final reg = await controller.registerInitialAdmin(
         name: 'Harsh Admin',
         username: 'harshadmin',
-        contact: 'harsh@meridian.in',
+        mobileNumber: '9876543210',
+        email: 'harsh@meridian.in',
         password: 'Admin@123',
         confirmPassword: 'Admin@123',
         pin: '4829',
@@ -781,7 +790,7 @@ void main() {
       final empRes = await controller.createCustomUser(
         name: 'Riya Site',
         username: 'riya',
-        contact: '9876543210',
+        mobileNumber: '9876543215',
         role: UserRole.manager,
         password: 'Temp@123',
         pin: '5839',
@@ -1018,8 +1027,8 @@ void main() {
         await controller.createCustomUser(
           name: 'Ravi Engineer',
           username: 'ravi',
-          contact: 'ravi@meridian.in',
-          phone: '9876543210',
+          mobileNumber: '9876543210',
+          email: 'ravi@meridian.in',
           role: UserRole.manager,
           password: 'Ravi@123',
           pin: '5839',
@@ -1260,7 +1269,8 @@ void main() {
       final reg = await c1.registerInitialAdmin(
         name: 'Harsh Admin',
         username: 'harsh',
-        contact: 'harsh@meridian.in',
+        mobileNumber: '9876543210',
+        email: 'harsh@meridian.in',
         password: 'Harsh@123',
         confirmPassword: 'Harsh@123',
         pin: '4829',
@@ -1301,6 +1311,252 @@ void main() {
       );
       expect(c4.isAuthenticated, isFalse);
       c4.dispose();
+    });
+
+    test(
+        'Indian mobile (6-9 start, 10 digits) and optional Mail ID validation rules',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final controller = AppController(enablePlatformServices: false);
+      await controller.initialize();
+
+      // Reject mobile not starting with 6-9 or wrong length
+      for (final badMobile in ['5876543210', '1234567890', '98765432', '98765abcde']) {
+        final r = await controller.registerInitialAdmin(
+          name: 'Harsh Boss',
+          username: 'harshboss',
+          mobileNumber: badMobile,
+          password: 'Abc@123',
+          confirmPassword: 'Abc@123',
+          pin: '4829',
+        );
+        expect(r.ok, isFalse);
+        expect(r.message, 'Enter correct mobile number');
+      }
+
+      // Reject invalid optional email when non-empty
+      final badEmailRes = await controller.registerInitialAdmin(
+        name: 'Harsh Boss',
+        username: 'harshboss',
+        mobileNumber: '9876543210',
+        email: 'not-an-email',
+        password: 'Abc@123',
+        confirmPassword: 'Abc@123',
+        pin: '4829',
+      );
+      expect(badEmailRes.ok, isFalse);
+      expect(badEmailRes.message, 'Enter a valid mail id');
+
+      // Blank email with valid 6-9 Indian mobile succeeds
+      final okBlankEmail = await controller.registerInitialAdmin(
+        name: 'Harsh Boss',
+        username: 'harshboss',
+        mobileNumber: '6876543210',
+        email: '',
+        password: 'Abc@123',
+        confirmPassword: 'Abc@123',
+        pin: '4829',
+      );
+      expect(okBlankEmail.ok, isTrue);
+      expect(controller.currentUser?.phone, '6876543210');
+      expect(controller.currentUser?.displayEmail, 'Not provided');
+      controller.dispose();
+    });
+
+    testWidgets(
+        'Role permissions, Manager/User isolation, Employee tab hiding & Reminder sharing',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 860);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferences.setMockInitialValues({});
+      final controller = AppController(enablePlatformServices: false);
+      await tester.runAsync(() async {
+        await controller.initialize();
+        await controller.registerInitialAdmin(
+          name: 'Boss Admin',
+          username: 'boss',
+          mobileNumber: '9876543210',
+          email: 'boss@meridian.in',
+          password: 'Boss@123',
+          confirmPassword: 'Boss@123',
+          pin: '4829',
+        );
+        controller.clearPendingAdminMasterKey();
+
+        await controller.createCustomUser(
+          name: 'Maya Manager',
+          username: 'maya',
+          mobileNumber: '8876543210',
+          email: 'maya@meridian.in',
+          role: UserRole.manager,
+          password: 'Maya@123',
+          pin: '5839',
+        );
+        await controller.createCustomUser(
+          name: 'Kiran User',
+          username: 'kiran',
+          mobileNumber: '7876543210',
+          role: UserRole.normalUser,
+          password: 'Kiran@123',
+          pin: '6948',
+        );
+        await controller.createCustomUser(
+          name: 'Rohan User',
+          username: 'rohan',
+          mobileNumber: '6876543210',
+          role: UserRole.normalUser,
+          password: 'Rohan@123',
+          pin: '7391',
+        );
+      });
+
+      final maya =
+          controller.userProfiles.firstWhere((u) => u.username == 'maya');
+      final kiran =
+          controller.userProfiles.firstWhere((u) => u.username == 'kiran');
+      final rohan =
+          controller.userProfiles.firstWhere((u) => u.username == 'rohan');
+
+      // Admin adds private Admin reminder & Admin->Kiran shared reminder
+      await tester.runAsync(() async {
+        await controller.saveTender(
+          TenderItem(
+            id: 'boss-private',
+            title: 'Boss Private Audit',
+            dueDateTime: DateTime(2026, 12, 28, 17, 0),
+            reminders: const [],
+            createdAt: DateTime(2026, 12, 10),
+            updatedAt: DateTime(2026, 12, 10),
+          ),
+        );
+        await controller.saveTender(
+          TenderItem(
+            id: 'boss-shared-kiran',
+            title: 'Boss Assigned to Kiran',
+            dueDateTime: DateTime(2026, 12, 29, 17, 0),
+            visibleToUserIds: [kiran.id],
+            reminders: const [],
+            createdAt: DateTime(2026, 12, 10),
+            updatedAt: DateTime(2026, 12, 10),
+          ),
+        );
+      });
+
+      // Rohan adds own reminder; Admin shares Rohan's reminder with Kiran
+      late TenderItem rohanTask;
+      await tester.runAsync(() async {
+        await controller.authenticateWithId(
+          identifier: 'rohan',
+          secret: '7391',
+          usePin: true,
+        );
+        rohanTask = await controller.saveTender(
+          TenderItem(
+            id: 'rohan-own',
+            title: 'Rohan Site Task',
+            dueDateTime: DateTime(2026, 12, 27, 11, 0),
+            reminders: const [],
+            createdAt: DateTime(2026, 12, 10),
+            updatedAt: DateTime(2026, 12, 10),
+          ),
+        );
+        await controller.saveTender(
+          TenderItem(
+            id: 'rohan-private',
+            title: 'Rohan Secret Draft',
+            dueDateTime: DateTime(2026, 12, 27, 15, 0),
+            reminders: const [],
+            createdAt: DateTime(2026, 12, 10),
+            updatedAt: DateTime(2026, 12, 10),
+          ),
+        );
+
+        // Switch to Admin to share Rohan Site Task with Kiran
+        await controller.authenticateWithId(
+          identifier: 'boss',
+          secret: '4829',
+          usePin: true,
+        );
+        await controller.saveTender(
+          rohanTask.copyWith(visibleToUserIds: [kiran.id]),
+        );
+
+        // Manager creates own reminder
+        await controller.authenticateWithId(
+          identifier: 'maya',
+          secret: '5839',
+          usePin: true,
+        );
+        await controller.saveTender(
+          TenderItem(
+            id: 'maya-own',
+            title: 'Maya Manager Plan',
+            dueDateTime: DateTime(2026, 12, 30, 14, 0),
+            reminders: const [],
+            createdAt: DateTime(2026, 12, 10),
+            updatedAt: DateTime(2026, 12, 10),
+          ),
+        );
+      });
+
+      // Manager visibility: own + Normal Users' items, NO unshared Admin items
+      final mgrTitles = controller.visibleItems.map((e) => e.title).toSet();
+      expect(mgrTitles.contains('Boss Private Audit'), isFalse);
+      expect(mgrTitles.contains('Maya Manager Plan'), isTrue);
+      expect(mgrTitles.contains('Rohan Site Task'), isTrue);
+      expect(mgrTitles.contains('Rohan Secret Draft'), isTrue);
+      // Manager employee directory shows Normal Users only, can reset credentials, cannot delete/add
+      expect(
+        controller.visibleEmployeesForCurrentUser.map((u) => u.id).toSet(),
+        equals({kiran.id, rohan.id}),
+      );
+      expect(controller.canManageUsers, isFalse);
+      expect(controller.canResetCredentialsFor(kiran), isTrue);
+      final mgrReset = await controller.resetUserPin(
+        userId: kiran.id,
+        newPin: '8149',
+      );
+      expect(mgrReset.ok, isTrue);
+
+      // Kiran (Normal User) visibility: NO Boss Private, NO Maya Plan, NO Rohan Secret Draft,
+      // YES Boss Assigned to Kiran + Rohan Site Task (shared by Admin) + Kiran's own
+      await tester.runAsync(() async {
+        await controller.authenticateWithId(
+          identifier: 'kiran',
+          secret: '8149',
+          usePin: true,
+        );
+      });
+      expect(controller.canViewEmployeeDirectory, isFalse);
+      final kiranTitles = controller.visibleItems.map((e) => e.title).toSet();
+      expect(
+        kiranTitles,
+        equals({'Boss Assigned to Kiran', 'Rohan Site Task'}),
+      );
+      // Skip forced reset for widget check via direct flag clear check on controller
+      await tester.runAsync(() async {
+        await controller.completeFirstTimeCredentialSetup(
+          newPassword: 'Kiran@2026',
+          confirmPassword: 'Kiran@2026',
+          newPin: '9274',
+        );
+      });
+
+      await tester.pumpWidget(MeridianReminderApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      // Normal User must NOT see the Employee tab anywhere in HomeShell
+      expect(find.text('Home'), findsOneWidget);
+      expect(find.text('Employee'), findsNothing);
+      expect(find.text('Dashboard'), findsOneWidget);
+      expect(find.text('Reminder ALL list'), findsOneWidget);
+      expect(find.text('Calendar'), findsOneWidget);
+      // Maya has Manager role sanity verified as well
+      expect(maya.role, UserRole.manager);
+      controller.dispose();
     });
   });
 }

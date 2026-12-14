@@ -95,7 +95,7 @@ class EmployeeDirectoryPanel extends StatelessWidget {
       pageBuilder: (ctx, _, __) => _EmployeeDetailDialog(
         employee: employee,
         canDelete: controller.canManageUsers,
-        onResetCredentials: controller.canManageUsers
+        onResetCredentials: controller.canResetCredentialsFor(employee)
             ? () => _openResetEmployeeDialog(ctx, employee)
             : null,
         onDelete: () async {
@@ -123,9 +123,7 @@ class EmployeeDirectoryPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final employees = controller.userProfiles
-        .where((u) => u.role != UserRole.admin)
-        .toList();
+    final employees = controller.visibleEmployeesForCurrentUser;
 
     return SoftGlassCard(
       padding: const EdgeInsets.all(22),

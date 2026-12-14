@@ -212,6 +212,12 @@ class _TenderCardState extends State<TenderCard> {
                                 icon: Icons.apartment_rounded,
                                 label: item.clientName,
                               ),
+                            if (item.visibleToUserIds.isNotEmpty)
+                              _MetaTag(
+                                icon: Icons.group_outlined,
+                                label:
+                                    'Shared (${item.visibleToUserIds.length})',
+                              ),
                           ],
                         ),
                         const SizedBox(height: 7),

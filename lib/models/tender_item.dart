@@ -144,6 +144,7 @@ class TenderItem {
   final List<ReminderRule> reminders;
   final String createdByUserId;
   final String createdByName;
+  final List<String> visibleToUserIds;
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime? deletedAt;
@@ -167,6 +168,7 @@ class TenderItem {
     required this.reminders,
     this.createdByUserId = '',
     this.createdByName = '',
+    this.visibleToUserIds = const [],
     required this.createdAt,
     required this.updatedAt,
     this.deletedAt,
@@ -293,6 +295,7 @@ class TenderItem {
     List<ReminderRule>? reminders,
     String? createdByUserId,
     String? createdByName,
+    List<String>? visibleToUserIds,
     DateTime? createdAt,
     DateTime? updatedAt,
     DateTime? deletedAt,
@@ -317,6 +320,7 @@ class TenderItem {
       reminders: reminders ?? this.reminders,
       createdByUserId: createdByUserId ?? this.createdByUserId,
       createdByName: createdByName ?? this.createdByName,
+      visibleToUserIds: visibleToUserIds ?? this.visibleToUserIds,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: clearDeletedAt ? null : (deletedAt ?? this.deletedAt),
@@ -342,6 +346,7 @@ class TenderItem {
         'reminders': reminders.map((r) => r.toJson()).toList(),
         'createdByUserId': createdByUserId,
         'createdByName': createdByName,
+        'visibleToUserIds': visibleToUserIds,
         'createdAt': createdAt.toIso8601String(),
         'updatedAt': updatedAt.toIso8601String(),
         'deletedAt': deletedAt?.toIso8601String(),
@@ -383,6 +388,10 @@ class TenderItem {
           .toList(),
       createdByUserId: json['createdByUserId'] as String? ?? '',
       createdByName: json['createdByName'] as String? ?? '',
+      visibleToUserIds: (json['visibleToUserIds'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList(),
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.now(),
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ??

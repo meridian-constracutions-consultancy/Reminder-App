@@ -18,7 +18,8 @@ class _ProfileLoginScreenState extends State<ProfileLoginScreen> {
   // First-time Admin registration controllers
   final _nameCtrl = TextEditingController();
   final _usernameCtrl = TextEditingController();
-  final _contactCtrl = TextEditingController();
+  final _mobileCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
   final _regPasswordCtrl = TextEditingController();
   final _confirmPasswordCtrl = TextEditingController();
   final _regPinCtrl = TextEditingController();
@@ -38,7 +39,8 @@ class _ProfileLoginScreenState extends State<ProfileLoginScreen> {
   void dispose() {
     _nameCtrl.dispose();
     _usernameCtrl.dispose();
-    _contactCtrl.dispose();
+    _mobileCtrl.dispose();
+    _emailCtrl.dispose();
     _regPasswordCtrl.dispose();
     _confirmPasswordCtrl.dispose();
     _regPinCtrl.dispose();
@@ -56,7 +58,8 @@ class _ProfileLoginScreenState extends State<ProfileLoginScreen> {
     final res = await widget.controller.registerInitialAdmin(
       name: _nameCtrl.text,
       username: _usernameCtrl.text,
-      contact: _contactCtrl.text,
+      mobileNumber: _mobileCtrl.text,
+      email: _emailCtrl.text,
       password: _regPasswordCtrl.text,
       confirmPassword: _confirmPasswordCtrl.text,
       pin: _regPinCtrl.text,
@@ -270,11 +273,26 @@ class _ProfileLoginScreenState extends State<ProfileLoginScreen> {
         ),
         const SizedBox(height: 11),
         TextField(
-          controller: _contactCtrl,
+          controller: _mobileCtrl,
+          keyboardType: TextInputType.phone,
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(10),
+          ],
           decoration: const InputDecoration(
-            labelText: 'Enter Mail ID / Mobile Number *',
-            hintText: 'Enter valid mail ID or mobile number',
-            prefixIcon: Icon(Icons.contact_mail_outlined),
+            labelText: 'Mobile Number *',
+            hintText: 'Enter correct mobile number',
+            prefixIcon: Icon(Icons.phone_android_rounded),
+          ),
+        ),
+        const SizedBox(height: 11),
+        TextField(
+          controller: _emailCtrl,
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(
+            labelText: 'Mail ID (Optional)',
+            hintText: 'Enter a valid mail id',
+            prefixIcon: Icon(Icons.mail_outline_rounded),
           ),
         ),
         const SizedBox(height: 11),

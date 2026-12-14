@@ -31,8 +31,8 @@ class CreateProfileDialog extends StatefulWidget {
 class _CreateProfileDialogState extends State<CreateProfileDialog> {
   final _nameCtrl = TextEditingController();
   final _usernameCtrl = TextEditingController();
-  final _contactCtrl = TextEditingController();
-  final _phoneCtrl = TextEditingController();
+  final _mobileCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
   final _pwdCtrl = TextEditingController();
   final _pinCtrl = TextEditingController();
   UserRole _selectedRole = UserRole.manager;
@@ -46,90 +46,11 @@ class _CreateProfileDialogState extends State<CreateProfileDialog> {
   void dispose() {
     _nameCtrl.dispose();
     _usernameCtrl.dispose();
-    _contactCtrl.dispose();
-    _phoneCtrl.dispose();
+    _mobileCtrl.dispose();
+    _emailCtrl.dispose();
     _pwdCtrl.dispose();
     _pinCtrl.dispose();
     super.dispose();
-  }
-
-  Future<void> _showResetPinDialog(UserProfile target) async {
-    final pinCtrl = TextEditingController();
-    final res = await showDialog<({bool ok, String message})>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text('Reset PIN Lock for ${target.name}'),
-        content: TextField(
-          controller: pinCtrl,
-          obscureText: true,
-          keyboardType: TextInputType.number,
-          inputFormatters: [
-            FilteringTextInputFormatter.digitsOnly,
-            LengthLimitingTextInputFormatter(8),
-          ],
-          decoration: const InputDecoration(
-            labelText: 'New Strong PIN (4 to 8 digits)',
-            hintText: 'Enter valid strong PIN',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              final r = await widget.controller.resetUserPin(
-                userId: target.id,
-                newPin: pinCtrl.text,
-              );
-              if (mounted) Navigator.of(context).pop(r);
-            },
-            child: const Text('Update PIN'),
-          ),
-        ],
-      ),
-    );
-    if (res != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(res.message)),
-      );
-    }
-  }
-
-  Future<void> _showRenameDialog(UserProfile target) async {
-    final nameCtrl = TextEditingController(text: target.name);
-    final res = await showDialog<({bool ok, String message})>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text('Rename ${target.name}'),
-        content: TextField(
-          controller: nameCtrl,
-          decoration: const InputDecoration(labelText: 'New Profile Name'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              final r = await widget.controller.renameUser(
-                userId: target.id,
-                newName: nameCtrl.text,
-              );
-              if (mounted) Navigator.of(context).pop(r);
-            },
-            child: const Text('Save Name'),
-          ),
-        ],
-      ),
-    );
-    if (res != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(res.message)),
-      );
-    }
   }
 
   @override
@@ -245,13 +166,16 @@ class _CreateProfileDialogState extends State<CreateProfileDialog> {
                               Expanded(
                                 flex: 3,
                                 child: TextField(
-                                  controller: _contactCtrl,
+                                  controller: _mobileCtrl,
+                                  keyboardType: TextInputType.phone,
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.digitsOnly,
+                                    LengthLimitingTextInputFormatter(10),
+                                  ],
                                   decoration: const InputDecoration(
-                                    labelText: 'Mail ID / Mobile Number *',
-                                    hintText:
-                                        'Enter valid mail ID or mobile number',
-                                    prefixIcon:
-                                        Icon(Icons.contact_mail_outlined),
+                                    labelText: 'Mobile Number *',
+                                    hintText: 'Enter correct mobile number',
+                                    prefixIcon: Icon(Icons.phone_android_rounded),
                                   ),
                                 ),
                               ),
@@ -300,12 +224,12 @@ class _CreateProfileDialogState extends State<CreateProfileDialog> {
                           ),
                           const SizedBox(height: 10),
                           TextField(
-                            controller: _phoneCtrl,
-                            keyboardType: TextInputType.phone,
+                            controller: _emailCtrl,
+                            keyboardType: TextInputType.emailAddress,
                             decoration: const InputDecoration(
-                              labelText: 'Phone Number (Optional)',
-                              hintText: 'Enter 10-15 digit phone number',
-                              prefixIcon: Icon(Icons.phone_outlined),
+                              labelText: 'Mail ID (Optional)',
+                              hintText: 'Enter a valid mail id',
+                              prefixIcon: Icon(Icons.mail_outline_rounded),
                             ),
                           ),
                           const SizedBox(height: 10),
@@ -346,8 +270,8 @@ class _CreateProfileDialogState extends State<CreateProfileDialog> {
                               final res = await c.createCustomUser(
                                 name: _nameCtrl.text,
                                 username: _usernameCtrl.text,
-                                contact: _contactCtrl.text,
-                                phone: _phoneCtrl.text,
+                                mobileNumber: _mobileCtrl.text,
+                                email: _emailCtrl.text,
                                 role: _selectedRole,
                                 password: _pwdCtrl.text,
                                 pin: _pinCtrl.text,
@@ -355,8 +279,8 @@ class _CreateProfileDialogState extends State<CreateProfileDialog> {
                               if (res.ok) {
                                 _nameCtrl.clear();
                                 _usernameCtrl.clear();
-                                _contactCtrl.clear();
-                                _phoneCtrl.clear();
+                                _mobileCtrl.clear();
+                                _emailCtrl.clear();
                                 _pwdCtrl.clear();
                                 _pinCtrl.clear();
                               }
@@ -368,86 +292,6 @@ class _CreateProfileDialogState extends State<CreateProfileDialog> {
                             label: const Text('Create User Profile'),
                           ),
                         ],
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    const Text(
-                      'REGISTERED PROFILES',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.9,
-                        color: MeridianColors.brass,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    ...c.userProfiles.map(
-                      (u) => Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: MeridianColors.cardWhite,
-                          borderRadius: BorderRadius.circular(12),
-                          border:
-                              Border.all(color: MeridianColors.borderSubtle),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(u.role.icon, color: u.role.color),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    u.name,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 13.5,
-                                      color: MeridianColors.inkPrimary,
-                                    ),
-                                  ),
-                                  Text(
-                                    '${u.role.label} • ${u.isActive ? 'Active' : 'Disabled'}',
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: u.isActive
-                                          ? MeridianColors.inkSecondary
-                                          : MeridianColors.crimsonAlert,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: 'Rename Profile',
-                              onPressed: () => _showRenameDialog(u),
-                              icon: const Icon(Icons.edit_outlined, size: 19),
-                            ),
-                            IconButton(
-                              tooltip: 'Reset PIN',
-                              onPressed: () => _showResetPinDialog(u),
-                              icon: const Icon(Icons.pin_outlined, size: 19),
-                            ),
-                            if (!u.isPrimaryAdmin)
-                              Switch(
-                                value: u.isActive,
-                                onChanged: (_) => c.toggleUserActive(u.id),
-                              ),
-                            if (!u.isPrimaryAdmin)
-                              IconButton(
-                                tooltip: 'Delete User',
-                                onPressed: () => c.deleteCustomUser(u.id),
-                                icon: const Icon(
-                                  Icons.delete_outline_rounded,
-                                  color: MeridianColors.crimsonAlert,
-                                  size: 19,
-                                ),
-                              ),
-                          ],
-                        ),
                       ),
                     ),
                   ],

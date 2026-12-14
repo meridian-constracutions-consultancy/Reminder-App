@@ -333,14 +333,43 @@ class SecurityService {
     return sha256.convert(utf8.encode('meridian-sec-v1:$payload')).toString();
   }
 
-  /// Validates login/registration identifier (Email, Mobile Number, or Username).
+  static final RegExp _emailRegex = RegExp(
+    r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$',
+  );
+  static final RegExp _indianMobileRegex = RegExp(r'^[6-9]\d{9}$');
+
+  /// Validates required 10-digit Indian mobile number (digits only, starts with 6-9).
+  static ({bool valid, String reason}) validateIndianMobile(String raw) {
+    final v = raw.trim();
+    if (!_indianMobileRegex.hasMatch(v)) {
+      return (valid: false, reason: 'Enter correct mobile number');
+    }
+    return (valid: true, reason: 'Valid mobile number');
+  }
+
+  /// Validates optional Mail ID: blank is allowed; if entered, must be a valid email.
+  static ({bool valid, String reason}) validateOptionalEmail(String raw) {
+    final v = raw.trim();
+    if (v.isEmpty) {
+      return (valid: true, reason: 'Optional');
+    }
+    if (!_emailRegex.hasMatch(v)) {
+      return (valid: false, reason: 'Enter a valid mail id');
+    }
+    return (valid: true, reason: 'Valid mail ID');
+  }
+
+  /// Validates login identifier (Email, 10-digit Indian Mobile Number, or Username).
   static ({bool valid, String reason}) validateIdentifier(String raw) {
     final v = raw.trim();
     if (v.isEmpty) {
-      return (valid: false, reason: 'Enter a valid Username, Mail ID, or Mobile Number.');
+      return (
+        valid: false,
+        reason: 'Enter a valid Username, Mail ID, or Mobile Number.',
+      );
     }
-    final isEmail = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(v);
-    final isMobile = RegExp(r'^\+?\d{10,15}$').hasMatch(v);
+    final isEmail = _emailRegex.hasMatch(v);
+    final isMobile = _indianMobileRegex.hasMatch(v);
     final isUsername = RegExp(r'^[a-zA-Z0-9._-]{3,32}$').hasMatch(v);
     if (isEmail || isMobile || isUsername) {
       return (valid: true, reason: 'Valid ID');
@@ -348,7 +377,7 @@ class SecurityService {
     return (
       valid: false,
       reason:
-          'Enter a valid Mail ID (name@domain.com), 10-15 digit Mobile Number, or Username (3+ chars, letters/numbers/._-).',
+          'Enter a valid Mail ID, 10-digit mobile number starting with 6-9, or Username.',
     );
   }
 

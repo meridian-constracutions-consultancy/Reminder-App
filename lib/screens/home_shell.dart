@@ -26,8 +26,24 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
+class _NavTab {
+  final String id;
+  final String label;
+  final IconData icon;
+  final IconData selectedIcon;
+  final Widget page;
+
+  const _NavTab({
+    required this.id,
+    required this.label,
+    required this.icon,
+    required this.selectedIcon,
+    required this.page,
+  });
+}
+
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
-  int _tabIndex = 0;
+  String _tabId = 'home';
   String? _shownAlertId;
   bool _showingForceReset = false;
   bool _showingMasterKey = false;
@@ -115,7 +131,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               Navigator.of(context).pop();
               widget.controller.clearPendingPopupAlert();
               widget.controller.selectTender(alert.tenderId);
-              setState(() => _tabIndex = 3);
+              setState(() => _tabId = 'all_list');
             },
             onSnoozeOneHour: () {
               Navigator.of(context).pop();
@@ -152,6 +168,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       defaultNotifyHour: cfg.defaultNotifyHour,
       defaultNotifyMinute: cfg.defaultNotifyMinute,
       onPreviewTune: widget.controller.previewTune,
+      shareableUsers: widget.controller.shareableUsersForCurrentUser,
     );
     if (saved != null) {
       await widget.controller.saveTender(saved);
@@ -171,7 +188,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _openTenderInRegistry(TenderItem item) {
     widget.controller.selectTender(item.id);
-    setState(() => _tabIndex = 3);
+    setState(() => _tabId = 'all_list');
   }
 
   @override
@@ -193,38 +210,73 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           return ProfileLoginScreen(controller: c);
         }
 
-        final pages = [
-          HomeOverviewScreen(
-            key: const ValueKey('home'),
-            controller: c,
-            onAddTender: () => _openTenderForm(),
+        final tabs = <_NavTab>[
+          _NavTab(
+            id: 'home',
+            label: 'Home',
+            icon: Icons.home_outlined,
+            selectedIcon: Icons.home_rounded,
+            page: HomeOverviewScreen(
+              key: const ValueKey('home'),
+              controller: c,
+              onAddTender: () => _openTenderForm(),
+            ),
           ),
-          EmployeesScreen(
-            key: const ValueKey('employees'),
-            controller: c,
-            onCreateProfile: c.canManageUsers
-                ? () => CreateProfileDialog.show(context, c)
-                : null,
+          if (c.canViewEmployeeDirectory)
+            _NavTab(
+              id: 'employees',
+              label: 'Employee',
+              icon: Icons.badge_outlined,
+              selectedIcon: Icons.badge_rounded,
+              page: EmployeesScreen(
+                key: const ValueKey('employees'),
+                controller: c,
+                onCreateProfile: c.canManageUsers
+                    ? () => CreateProfileDialog.show(context, c)
+                    : null,
+              ),
+            ),
+          _NavTab(
+            id: 'dashboard',
+            label: 'Dashboard',
+            icon: Icons.dashboard_outlined,
+            selectedIcon: Icons.dashboard_rounded,
+            page: DashboardScreen(
+              key: const ValueKey('dashboard'),
+              controller: c,
+              onAddTender: () => _openTenderForm(),
+              onOpenTender: _openTenderInRegistry,
+              onViewAllTenders: () => setState(() => _tabId = 'all_list'),
+            ),
           ),
-          DashboardScreen(
-            key: const ValueKey('dashboard'),
-            controller: c,
-            onAddTender: () => _openTenderForm(),
-            onOpenTender: _openTenderInRegistry,
-            onViewAllTenders: () => setState(() => _tabIndex = 3),
+          _NavTab(
+            id: 'all_list',
+            label: 'Reminder ALL list',
+            icon: Icons.list_alt_outlined,
+            selectedIcon: Icons.list_alt_rounded,
+            page: TendersScreen(
+              key: const ValueKey('all_list'),
+              controller: c,
+              onAddTender: () => _openTenderForm(),
+              onEditTender: _openTenderForm,
+            ),
           ),
-          TendersScreen(
-            key: const ValueKey('all_list'),
-            controller: c,
-            onAddTender: () => _openTenderForm(),
-            onEditTender: _openTenderForm,
-          ),
-          CalendarScreen(
-            key: const ValueKey('calendar'),
-            controller: c,
-            onOpenTender: _openTenderInRegistry,
+          _NavTab(
+            id: 'calendar',
+            label: 'Calendar',
+            icon: Icons.calendar_month_outlined,
+            selectedIcon: Icons.calendar_month_rounded,
+            page: CalendarScreen(
+              key: const ValueKey('calendar'),
+              controller: c,
+              onOpenTender: _openTenderInRegistry,
+            ),
           ),
         ];
+
+        final rawIndex = tabs.indexWhere((t) => t.id == _tabId);
+        final selectedIndex = rawIndex >= 0 ? rawIndex : 0;
+        final currentTab = tabs[selectedIndex];
 
         final screenWidth = MediaQuery.sizeOf(context).width;
         final topInset = MediaQuery.paddingOf(context).top;
@@ -380,9 +432,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     right: false,
                     child: NavigationRail(
                       backgroundColor: MeridianColors.frostedWhite,
-                      selectedIndex: _tabIndex,
+                      selectedIndex: selectedIndex,
                       onDestinationSelected: (i) =>
-                          setState(() => _tabIndex = i),
+                          setState(() => _tabId = tabs[i].id),
                       extended: isExtendedRail,
                       minExtendedWidth:
                           MeridianBreakpoints.isTvOrUltrawide(screenWidth)
@@ -430,33 +482,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                           isExtended: isExtendedRail,
                         ),
                       ),
-                      destinations: const [
-                        NavigationRailDestination(
-                          icon: Icon(Icons.home_outlined),
-                          selectedIcon: Icon(Icons.home_rounded),
-                          label: Text('Home'),
-                        ),
-                        NavigationRailDestination(
-                          icon: Icon(Icons.badge_outlined),
-                          selectedIcon: Icon(Icons.badge_rounded),
-                          label: Text('Employee'),
-                        ),
-                        NavigationRailDestination(
-                          icon: Icon(Icons.dashboard_outlined),
-                          selectedIcon: Icon(Icons.dashboard_rounded),
-                          label: Text('Dashboard'),
-                        ),
-                        NavigationRailDestination(
-                          icon: Icon(Icons.list_alt_outlined),
-                          selectedIcon: Icon(Icons.list_alt_rounded),
-                          label: Text('Reminder ALL list'),
-                        ),
-                        NavigationRailDestination(
-                          icon: Icon(Icons.calendar_month_outlined),
-                          selectedIcon: Icon(Icons.calendar_month_rounded),
-                          label: Text('Calendar'),
-                        ),
-                      ],
+                      destinations: tabs
+                          .map(
+                            (t) => NavigationRailDestination(
+                              icon: Icon(t.icon),
+                              selectedIcon: Icon(t.selectedIcon),
+                              label: Text(t.label),
+                            ),
+                          )
+                          .toList(),
                       trailing: Expanded(
                         child: Align(
                           alignment: Alignment.bottomCenter,
@@ -506,13 +540,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                         child: child,
                       ),
                     ),
-                    child: pages[_tabIndex],
+                    child: currentTab.page,
                   ),
                 ),
               ],
             ),
           ),
-          floatingActionButton: (isWide || _tabIndex == 3)
+          floatingActionButton: (isWide || currentTab.id == 'all_list')
               ? null
               : FloatingActionButton(
                   backgroundColor: MeridianColors.navyDeep,
@@ -538,51 +572,21 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       backgroundColor: Colors.transparent,
                       elevation: 0,
                       indicatorColor: MeridianColors.brassSoftBg,
-                      selectedIndex: _tabIndex,
+                      selectedIndex: selectedIndex,
                       onDestinationSelected: (i) =>
-                          setState(() => _tabIndex = i),
-                      destinations: const [
-                        NavigationDestination(
-                          icon: Icon(Icons.home_outlined),
-                          selectedIcon: Icon(
-                            Icons.home_rounded,
-                            color: MeridianColors.navyDeep,
-                          ),
-                          label: 'Home',
-                        ),
-                        NavigationDestination(
-                          icon: Icon(Icons.badge_outlined),
-                          selectedIcon: Icon(
-                            Icons.badge_rounded,
-                            color: MeridianColors.navyDeep,
-                          ),
-                          label: 'Employee',
-                        ),
-                        NavigationDestination(
-                          icon: Icon(Icons.dashboard_outlined),
-                          selectedIcon: Icon(
-                            Icons.dashboard_rounded,
-                            color: MeridianColors.navyDeep,
-                          ),
-                          label: 'Dashboard',
-                        ),
-                        NavigationDestination(
-                          icon: Icon(Icons.list_alt_outlined),
-                          selectedIcon: Icon(
-                            Icons.list_alt_rounded,
-                            color: MeridianColors.navyDeep,
-                          ),
-                          label: 'Reminder ALL list',
-                        ),
-                        NavigationDestination(
-                          icon: Icon(Icons.calendar_month_outlined),
-                          selectedIcon: Icon(
-                            Icons.calendar_month_rounded,
-                            color: MeridianColors.navyDeep,
-                          ),
-                          label: 'Calendar',
-                        ),
-                      ],
+                          setState(() => _tabId = tabs[i].id),
+                      destinations: tabs
+                          .map(
+                            (t) => NavigationDestination(
+                              icon: Icon(t.icon),
+                              selectedIcon: Icon(
+                                t.selectedIcon,
+                                color: MeridianColors.navyDeep,
+                              ),
+                              label: t.label,
+                            ),
+                          )
+                          .toList(),
                     ),
                   ),
                 ),
