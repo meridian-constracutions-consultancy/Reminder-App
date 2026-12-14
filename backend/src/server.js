@@ -296,7 +296,8 @@ export function createApp({
   app.post('/api/auth/login', requireApiKey, strictAuthLimiter, async (req, res) => {
     try {
       const workspaceId = cleanWorkspaceId(req.body?.workspaceId);
-      const identifier = String(req.body?.identifier ?? '').trim().toLowerCase();
+      const identifier = String(req.body?.identifier ?? '').trim();
+      const identifierLower = identifier.toLowerCase();
       const secret = String(req.body?.secret ?? '');
       const usePin = req.body?.usePin !== false;
 
@@ -307,7 +308,7 @@ export function createApp({
         });
       }
 
-      const limitKey = `${workspaceId}:${identifier}`;
+      const limitKey = `${workspaceId}:${identifierLower}`;
       const now = Date.now();
 
       const limitRes = await db.execute({
@@ -340,12 +341,18 @@ export function createApp({
         sql: `SELECT id, username, contact, role, is_active, password_hash, password_salt, pin_hash, pin_salt, payload
               FROM meridian_profiles
               WHERE workspace_id = ? AND deleted_at IS NULL AND is_active = 1
-                AND (LOWER(username) = ? OR LOWER(contact) = ?)
-              LIMIT 1`,
-        args: [workspaceId, identifier, identifier],
+                AND (LOWER(username) = ? OR LOWER(contact) = ?)`,
+        args: [workspaceId, identifierLower, identifierLower],
       });
 
-      const row = profileRes.rows[0];
+      const row = profileRes.rows.find((candidate) => {
+        const p = safeJsonParse(candidate?.payload);
+        return (
+          String(candidate?.username ?? '').trim() === identifier ||
+          String(candidate?.contact ?? '').trim() === identifier ||
+          (p?.phone && String(p.phone).trim() === identifier)
+        );
+      }) ?? null;
       const payload = row ? safeJsonParse(row.payload) : null;
       const hashToCheck = usePin
         ? String(row?.pin_hash || payload?.pinHash || '')

@@ -104,11 +104,11 @@ class UserProfile {
   }
 
   bool matchesIdentifier(String rawId) {
-    final q = rawId.trim().toLowerCase();
+    final q = rawId.trim();
     if (q.isEmpty) return false;
-    return username.trim().toLowerCase() == q ||
-        contact.trim().toLowerCase() == q ||
-        (phone.trim().isNotEmpty && phone.trim().toLowerCase() == q);
+    return username.trim() == q ||
+        contact.trim() == q ||
+        (phone.trim().isNotEmpty && phone.trim() == q);
   }
 
   bool canEditItem(
@@ -261,8 +261,8 @@ class UserProfile {
     return UserProfile(
       id: id,
       name: SecurityService.sanitizeText(name),
-      username: SecurityService.sanitizeText(username).toLowerCase(),
-      contact: SecurityService.sanitizeText(contact).toLowerCase(),
+      username: SecurityService.sanitizeText(username).trim(),
+      contact: SecurityService.sanitizeText(contact).trim(),
       phone: SecurityService.sanitizeText(phone),
       role: role,
       passwordSalt: pwdSalt,

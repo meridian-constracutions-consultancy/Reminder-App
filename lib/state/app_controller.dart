@@ -516,7 +516,7 @@ class AppController extends ChangeNotifier {
     if (!mobileCheck.valid) {
       return (ok: false, message: mobileCheck.reason);
     }
-    final cleanEmail = SecurityService.sanitizeText(email).trim().toLowerCase();
+    final cleanEmail = SecurityService.sanitizeText(email).trim();
     final emailCheck = SecurityService.validateOptionalEmail(cleanEmail);
     if (!emailCheck.valid) {
       return (ok: false, message: emailCheck.reason);
@@ -1142,16 +1142,17 @@ class AppController extends ChangeNotifier {
     if (!mobileCheck.valid) {
       return (ok: false, message: mobileCheck.reason);
     }
-    final cleanEmail = SecurityService.sanitizeText(email).trim().toLowerCase();
+    final cleanEmail = SecurityService.sanitizeText(email).trim();
     final emailCheck = SecurityService.validateOptionalEmail(cleanEmail);
     if (!emailCheck.valid) {
       return (ok: false, message: emailCheck.reason);
     }
     if (_userProfiles.any(
       (u) =>
-          u.matchesIdentifier(cleanUsername) ||
-          u.matchesIdentifier(cleanMobile) ||
-          (cleanEmail.isNotEmpty && u.matchesIdentifier(cleanEmail)),
+          u.username.trim().toLowerCase() == cleanUsername.toLowerCase() ||
+          u.phone.trim() == cleanMobile ||
+          (cleanEmail.isNotEmpty &&
+              u.contact.trim().toLowerCase() == cleanEmail.toLowerCase()),
     )) {
       return (
         ok: false,

@@ -200,8 +200,21 @@ test('stores PBKDF2 password/PIN hashes in DB columns and enforces login rate li
     });
     assert.equal(okLogin.status, 200);
 
-    // Trigger 5 failed attempts -> 5th returns 429 Too Many Requests with Retry-After
-    for (let i = 0; i < 4; i++) {
+    // Wrong casing on identifier or password must be rejected (counts as failure #1)
+    const wrongCaseLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        workspaceId: 'meridian-constructions',
+        identifier: 'SecManager',
+        secret: 'Abc@1234',
+        usePin: false,
+      }),
+    });
+    assert.equal(wrongCaseLogin.status, 401);
+
+    // Trigger 3 more failed attempts (#2..#4 -> 401), then 5th returns 429 Too Many Requests with Retry-After
+    for (let i = 0; i < 3; i++) {
       const failRes = await fetch(`${baseUrl}/api/auth/login`, {
         method: 'POST',
         headers,

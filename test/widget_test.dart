@@ -1672,5 +1672,57 @@ void main() {
       expect(maya.role, UserRole.manager);
       controller.dispose();
     });
+
+    test('Login ID and Password are strictly case-sensitive (Harsh2005 != HArsh2005)',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final controller = AppController(enablePlatformServices: false);
+      await controller.initialize();
+
+      final reg = await controller.registerInitialAdmin(
+        name: 'Harsh Patel',
+        username: 'Harsh2005',
+        mobileNumber: '9876543210',
+        email: 'Harsh@Meridian.in',
+        password: 'Abc@123',
+        confirmPassword: 'Abc@123',
+        pin: '4829',
+      );
+      expect(reg.ok, isTrue);
+      expect(controller.currentUser?.username, 'Harsh2005');
+
+      // Wrong casing for User ID must fail
+      controller.lockSession();
+      final wrongCaseId = await controller.authenticateWithId(
+        identifier: 'HArsh2005',
+        secret: 'Abc@123',
+        usePin: false,
+      );
+      expect(wrongCaseId.ok, isFalse);
+
+      final lowerCaseId = await controller.authenticateWithId(
+        identifier: 'harsh2005',
+        secret: 'Abc@123',
+        usePin: false,
+      );
+      expect(lowerCaseId.ok, isFalse);
+
+      // Wrong casing for Password must fail even with exact ID
+      final wrongCasePwd = await controller.authenticateWithId(
+        identifier: 'Harsh2005',
+        secret: 'abc@123',
+        usePin: false,
+      );
+      expect(wrongCasePwd.ok, isFalse);
+
+      // Exact User ID + Exact Password succeeds
+      final exactLogin = await controller.authenticateWithId(
+        identifier: 'Harsh2005',
+        secret: 'Abc@123',
+        usePin: false,
+      );
+      expect(exactLogin.ok, isTrue);
+      controller.dispose();
+    });
   });
 }
