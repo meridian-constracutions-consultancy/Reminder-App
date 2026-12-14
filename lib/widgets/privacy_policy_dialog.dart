@@ -76,10 +76,8 @@ class _PrivacyPolicyDialogState extends State<PrivacyPolicyDialog> {
                         isCompact ? 16 : 24,
                         20,
                       ),
-                      children: [
-                        _buildComplianceBanner(),
-                        const SizedBox(height: 16),
-                        const _PolicySectionCard(
+                      children: const [
+                        _PolicySectionCard(
                           number: '01',
                           icon: Icons.folder_shared_outlined,
                           accentColor: MeridianColors.navyDeep,
@@ -90,56 +88,9 @@ class _PrivacyPolicyDialogState extends State<PrivacyPolicyDialog> {
                             'Access Activity Logs: Sign-in timestamps and session lock activity stored strictly for workspace safety and authorized record verification.',
                           ],
                         ),
-                        const SizedBox(height: 12),
-                        const _PolicySectionCard(
+                        SizedBox(height: 12),
+                        _PolicySectionCard(
                           number: '02',
-                          icon: Icons.enhanced_encryption_outlined,
-                          accentColor: MeridianColors.emeraldOk,
-                          title: 'Confidentiality & Privacy Protection',
-                          items: [
-                            'Private Passwords, PINs & Recovery Keys: User passwords, PIN locks, and recovery keys remain strictly private and are never shown in plaintext inside Employee directories or public screens.',
-                            'Protected Storage: Account credentials and workspace data are protected at rest and protected against unauthorized access.',
-                            'Zero Tracking or Data Sale: We collect zero advertising identifiers, zero behavioral tracking cookies, zero background GPS location, and we never sell or share your data with third parties.',
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        const _PolicySectionCard(
-                          number: '03',
-                          icon: Icons.cloud_done_outlined,
-                          accentColor: MeridianColors.cyanBlueprint,
-                          title: 'Data Storage & Encrypted Sync',
-                          items: [
-                            'Local Device Storage: Reminder schedules and profile settings are saved on your Android, Windows, or Browser device so offline alarms and alerts work reliably without internet.',
-                            'Encrypted Transfer: Multi-device workspace sync transfers records securely over encrypted HTTPS connections for Meridian Constructions.',
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        const _PolicySectionCard(
-                          number: '04',
-                          icon: Icons.phonelink_lock_outlined,
-                          accentColor: MeridianColors.brass,
-                          title: 'Platform Permissions & Purpose (APK, EXE & Web)',
-                          items: [
-                            'Notifications, Alarms & Startup Permissions (Android / Windows): Used strictly to deliver scheduled pop-up reminders and offline alarms on time.',
-                            'Network Access: Used exclusively to synchronize reminders and team profiles across Android APK, Windows Desktop EXE, and Web.',
-                            'Optional File Selection: Accessed only when you manually select a custom notification sound.',
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        const _PolicySectionCard(
-                          number: '05',
-                          icon: Icons.gavel_rounded,
-                          accentColor: MeridianColors.tealIntermediate,
-                          title: 'Retention, Deletion & Legal Compliance',
-                          items: [
-                            'Automated Retention: Completed standard reminders automatically clear after their due date, while recurring tax and license reminders roll forward annually.',
-                            'User & Admin Rights: Authorized Admins and profile holders may update or delete reminders, remove employee profiles, or terminate the complete workspace database anytime.',
-                            'Regulatory Compliance: Maintained in accordance with applicable data privacy laws including India\'s Digital Personal Data Protection Act, 2023 (DPDP Act).',
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        const _PolicySectionCard(
-                          number: '06',
                           icon: Icons.description_outlined,
                           accentColor: MeridianColors.navyMid,
                           title: 'Terms & Conditions of Use',
@@ -270,84 +221,6 @@ class _PrivacyPolicyDialogState extends State<PrivacyPolicyDialog> {
             tooltip: 'Close',
             onPressed: () => Navigator.of(context).pop(),
             icon: const Icon(Icons.close_rounded, color: Colors.white),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildComplianceBanner() {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [MeridianColors.brassSoftBg, MeridianColors.panelTint],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: MeridianColors.brassBorder),
-      ),
-      child: const Wrap(
-        spacing: 12,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          _LegalChip(
-            icon: Icons.verified_rounded,
-            label: 'Effective: ${PrivacyPolicyDialog.effectiveDate}',
-            color: MeridianColors.navyDeep,
-          ),
-          _LegalChip(
-            icon: Icons.business_rounded,
-            label: 'Data Fiduciary: Meridian Constructions',
-            color: MeridianColors.brass,
-          ),
-          _LegalChip(
-            icon: Icons.security_rounded,
-            label: 'Encrypted Data & Privacy Compliant',
-            color: MeridianColors.emeraldOk,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LegalChip extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color color;
-
-  const _LegalChip({
-    required this.icon,
-    required this.label,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: MeridianColors.cardWhite,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withOpacity(0.28)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w700,
-                color: color,
-              ),
-            ),
           ),
         ],
       ),

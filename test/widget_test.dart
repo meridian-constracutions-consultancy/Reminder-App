@@ -705,17 +705,21 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Privacy Policy & Terms'), findsOneWidget);
       expect(find.text('01. Information & Data We Collect'), findsOneWidget);
-      expect(find.textContaining('PBKDF2'), findsNothing);
-      expect(find.textContaining('Turso'), findsNothing);
       await tester.scrollUntilVisible(
-        find.text('02. Confidentiality & Privacy Protection'),
+        find.text('02. Terms & Conditions of Use'),
         250,
         scrollable: find.byType(Scrollable).last,
       );
-      expect(
-        find.text('02. Confidentiality & Privacy Protection'),
-        findsOneWidget,
-      );
+      expect(find.text('02. Terms & Conditions of Use'), findsOneWidget);
+      expect(find.textContaining('Effective:'), findsNothing);
+      expect(find.textContaining('Data Fiduciary'), findsNothing);
+      expect(find.textContaining('Encrypted Data & Privacy Compliant'), findsNothing);
+      expect(find.textContaining('Confidentiality & Privacy Protection'), findsNothing);
+      expect(find.textContaining('Data Storage & Encrypted Sync'), findsNothing);
+      expect(find.textContaining('Platform Permissions & Purpose'), findsNothing);
+      expect(find.textContaining('Retention, Deletion & Legal Compliance'), findsNothing);
+      expect(find.textContaining('PBKDF2'), findsNothing);
+      expect(find.textContaining('Turso'), findsNothing);
       await tester.tap(find.text('Acknowledge & Close'));
       await tester.pumpAndSettle();
       expect(find.text('Privacy Policy & Terms'), findsNothing);
@@ -744,12 +748,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Privacy Policy & Terms'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('06. Terms & Conditions of Use'),
+        find.text('02. Terms & Conditions of Use'),
         350,
         scrollable: find.byType(Scrollable).last,
       );
       expect(
-        find.text('06. Terms & Conditions of Use'),
+        find.text('02. Terms & Conditions of Use'),
         findsOneWidget,
       );
       await tester.tap(find.text('Acknowledge & Close'));
