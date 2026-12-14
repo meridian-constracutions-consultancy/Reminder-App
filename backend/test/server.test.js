@@ -344,6 +344,51 @@ test('workspace/terminate verifies Admin password and erases all workspace recor
       }),
     });
     assert.equal(okRes.status, 200);
+    const termJson = await okRes.json();
+    assert.ok(termJson.epochId);
+
+    // Stale device syncing old profile/reminder without new epochId must NOT resurrect Turso data
+    const staleProfileSync = await fetch(`${baseUrl}/api/profiles/sync`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        workspaceId: 'meridian-constructions',
+        epochId: '',
+        profiles: [
+          {
+            id: 'stale-admin',
+            name: 'Stale Admin',
+            username: 'staleadmin',
+            contact: '9876543210',
+            role: 'admin',
+            isActive: true,
+          },
+        ],
+      }),
+    });
+    const staleProfJson = await staleProfileSync.json();
+    assert.equal(staleProfJson.workspaceTerminated, true);
+    assert.equal(staleProfJson.profiles.length, 0);
+    assert.equal(staleProfJson.epochId, termJson.epochId);
+
+    const staleReminderSync = await fetch(`${baseUrl}/api/reminders/sync`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        workspaceId: 'meridian-constructions',
+        epochId: 'old-epoch',
+        items: [
+          {
+            id: 'stale-rem-1',
+            title: 'Stale Reminder',
+            updatedAt: '2026-12-14T10:00:00.000Z',
+          },
+        ],
+      }),
+    });
+    const staleRemJson = await staleReminderSync.json();
+    assert.equal(staleRemJson.workspaceTerminated, true);
+    assert.equal(staleRemJson.items.length, 0);
 
     const profilesAfter = await fetch(
       `${baseUrl}/api/profiles?workspaceId=meridian-constructions`,

@@ -1724,5 +1724,87 @@ void main() {
       expect(exactLogin.ok, isTrue);
       controller.dispose();
     });
+
+    test(
+        'Stale device wipes local cache and does not resurrect terminated Turso workspace',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      var serverTerminated = true;
+      const serverEpoch = 'epoch-terminated-2';
+      const serverTerminatedAt = '2026-12-14T10:50:00.000Z';
+
+      final mockClient = MockClient((req) async {
+        if (req.url.path.endsWith('/api/reminders/sync')) {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          final clientEpoch = body['epochId'] as String? ?? '';
+          if (serverTerminated && clientEpoch != serverEpoch) {
+            return http.Response(
+              jsonEncode({
+                'ok': true,
+                'workspaceTerminated': true,
+                'epochId': serverEpoch,
+                'terminatedAt': serverTerminatedAt,
+                'pushedCount': 0,
+                'totalCount': 0,
+                'items': [],
+              }),
+              200,
+            );
+          }
+        }
+        if (req.url.path.endsWith('/api/profiles/sync')) {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          final clientEpoch = body['epochId'] as String? ?? '';
+          if (serverTerminated && clientEpoch != serverEpoch) {
+            return http.Response(
+              jsonEncode({
+                'ok': true,
+                'workspaceTerminated': true,
+                'epochId': serverEpoch,
+                'terminatedAt': serverTerminatedAt,
+                'profiles': [],
+              }),
+              200,
+            );
+          }
+        }
+        return http.Response(jsonEncode({'ok': true}), 200);
+      });
+
+      final controller = AppController(
+        cloudSync: CloudSyncService(client: mockClient),
+        enablePlatformServices: false,
+      );
+      await controller.initialize(autoAuthenticateForTest: true);
+      await controller.updateSyncConfig(
+        const SyncConfig(
+          supabaseUrl: 'https://reminder-app-m9rt.onrender.com',
+          supabaseAnonKey: 'key-123',
+          workspaceId: 'meridian-constructions',
+        ),
+      );
+      await controller.saveTender(
+        TenderItem(
+          id: 'stale-local-1',
+          title: 'Stale APK Reminder',
+          dueDateTime: DateTime(2026, 12, 30, 10, 0),
+          reminders: const [],
+          createdAt: DateTime(2026, 12, 10),
+          updatedAt: DateTime(2026, 12, 10),
+        ),
+      );
+      expect(controller.userProfiles.isNotEmpty, isTrue);
+      expect(controller.visibleItems.isNotEmpty, isTrue);
+
+      // Sync with server that was terminated by another device (Web)
+      final syncRes = await controller.syncNow();
+      expect(syncRes.success, isTrue);
+      expect(syncRes.workspaceTerminated, isTrue);
+      expect(controller.needsAdminSetup, isTrue);
+      expect(controller.userProfiles, isEmpty);
+      expect(controller.visibleItems, isEmpty);
+      expect(controller.syncConfig.workspaceEpochId, serverEpoch);
+      controller.dispose();
+    });
   });
 }

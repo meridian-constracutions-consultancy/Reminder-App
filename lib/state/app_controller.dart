@@ -1375,11 +1375,15 @@ class AppController extends ChangeNotifier {
         config: _syncConfig,
         adminPassword: adminPassword,
       );
-      if (!remote.ok &&
-          (remote.message.toLowerCase().contains('invalid') ||
-              remote.message.toLowerCase().contains('denied'))) {
+      if (!remote.ok) {
         return (ok: false, message: remote.message);
       }
+      _syncConfig = _syncConfig.copyWith(
+        workspaceEpochId: remote.epochId,
+        lastTerminatedAt: remote.terminatedAt,
+        lastSyncedAt: DateTime.now(),
+      );
+      await _storage.saveSyncConfig(_syncConfig);
     }
 
     _idleLockTimer?.cancel();
@@ -1715,8 +1719,73 @@ class AppController extends ChangeNotifier {
     notifyListeners();
 
     final result = await _cloudSync.sync(_allItems, _syncConfig);
-    _allItems = result.mergedItems;
     var finalResult = result;
+
+    if (result.success && result.workspaceTerminated) {
+      final profileSync = await _cloudSync.syncProfiles(
+        localProfiles: const [],
+        config: _syncConfig,
+      );
+      final newEpoch = profileSync.epochId.isNotEmpty
+          ? profileSync.epochId
+          : result.epochId;
+      final newTerminatedAt = profileSync.terminatedAt.isNotEmpty
+          ? profileSync.terminatedAt
+          : result.terminatedAt;
+
+      _idleLockTimer?.cancel();
+      _idleLockTimer = null;
+      _allItems = List<TenderItem>.from(result.mergedItems);
+      _firedRuleKeys = {};
+      _userProfiles = profileSync.ok
+          ? List<UserProfile>.from(profileSync.profiles)
+          : <UserProfile>[];
+      _deletedProfileIds.clear();
+      _currentUser = null;
+      _lastUserId = null;
+      _pendingPopupAlert = null;
+      _pendingAdminMasterKey = null;
+      _selectedTenderId = null;
+      _failedLoginAttempts = 0;
+      _lockoutCount = 0;
+      _lockoutUntil = null;
+      _securityAuditLogs = [];
+      _authNotice = _userProfiles.isEmpty
+          ? 'Database was terminated by Admin. Create a new Admin profile to start fresh.'
+          : 'Database was reset by Admin. Please sign in again.';
+
+      await _storage.clearAllAppData();
+      if (_allItems.isNotEmpty) {
+        await _storage.saveTenders(_allItems);
+      }
+      if (_userProfiles.isNotEmpty) {
+        await _storage.saveUserProfiles(_userProfiles);
+      }
+      _syncConfig = _syncConfig.copyWith(
+        workspaceEpochId: newEpoch,
+        lastTerminatedAt: newTerminatedAt,
+        lastSyncedAt: DateTime.now(),
+      );
+      await _storage.saveSyncConfig(_syncConfig);
+      if (_enablePlatformServices) {
+        await _notifications.syncScheduledNotifications(_allItems);
+      }
+      _lastSyncOk = true;
+      _syncStatusMessage =
+          'Workspace database reset from Turso (${_userProfiles.length} profile(s), ${_allItems.where((e) => !e.isDeleted).length} reminder(s)).';
+      _isSyncing = false;
+      notifyListeners();
+      return CloudSyncResult(
+        success: true,
+        message: _syncStatusMessage!,
+        mergedItems: _allItems,
+        workspaceTerminated: true,
+        epochId: newEpoch,
+        terminatedAt: newTerminatedAt,
+      );
+    }
+
+    _allItems = result.mergedItems;
 
     if (result.success) {
       final profileSync = await _cloudSync.syncProfiles(
@@ -1724,7 +1793,56 @@ class AppController extends ChangeNotifier {
         config: _syncConfig,
         deletedIds: List<String>.from(_deletedProfileIds),
       );
+      if (profileSync.ok && profileSync.workspaceTerminated) {
+        _idleLockTimer?.cancel();
+        _idleLockTimer = null;
+        _allItems = <TenderItem>[];
+        _firedRuleKeys = {};
+        _userProfiles = List<UserProfile>.from(profileSync.profiles);
+        _deletedProfileIds.clear();
+        _currentUser = null;
+        _lastUserId = null;
+        _pendingPopupAlert = null;
+        _pendingAdminMasterKey = null;
+        _selectedTenderId = null;
+        _securityAuditLogs = [];
+        _authNotice = _userProfiles.isEmpty
+            ? 'Database was terminated by Admin. Create a new Admin profile to start fresh.'
+            : 'Database was reset by Admin. Please sign in again.';
+        await _storage.clearAllAppData();
+        if (_userProfiles.isNotEmpty) {
+          await _storage.saveUserProfiles(_userProfiles);
+        }
+        _syncConfig = _syncConfig.copyWith(
+          workspaceEpochId: profileSync.epochId,
+          lastTerminatedAt: profileSync.terminatedAt,
+          lastSyncedAt: DateTime.now(),
+        );
+        await _storage.saveSyncConfig(_syncConfig);
+        if (_enablePlatformServices) {
+          await _notifications.syncScheduledNotifications(const []);
+        }
+        _lastSyncOk = true;
+        _syncStatusMessage = _authNotice;
+        _isSyncing = false;
+        notifyListeners();
+        return CloudSyncResult(
+          success: true,
+          message: _syncStatusMessage!,
+          mergedItems: _allItems,
+          workspaceTerminated: true,
+          epochId: profileSync.epochId,
+          terminatedAt: profileSync.terminatedAt,
+        );
+      }
       if (profileSync.ok) {
+        if (profileSync.epochId.isNotEmpty &&
+            profileSync.epochId != _syncConfig.workspaceEpochId) {
+          _syncConfig = _syncConfig.copyWith(
+            workspaceEpochId: profileSync.epochId,
+            lastTerminatedAt: profileSync.terminatedAt,
+          );
+        }
         _deletedProfileIds.clear();
         _userProfiles = profileSync.profiles;
         await _storage.saveUserProfiles(_userProfiles);

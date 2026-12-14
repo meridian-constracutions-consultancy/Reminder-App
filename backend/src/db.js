@@ -118,6 +118,13 @@ export async function ensureSchema(db) {
 
     CREATE INDEX IF NOT EXISTS idx_meridian_security_logs_workspace
       ON meridian_security_logs (workspace_id, id DESC);
+
+    CREATE TABLE IF NOT EXISTS meridian_workspace_meta (
+      workspace_id TEXT PRIMARY KEY,
+      epoch_id TEXT NOT NULL,
+      terminated_at TEXT,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   // Safe idempotent migration for pre-existing meridian_profiles tables

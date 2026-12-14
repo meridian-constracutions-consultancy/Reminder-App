@@ -13,6 +13,9 @@ class CloudSyncResult {
   final List<TenderItem> mergedItems;
   final int pushedCount;
   final int pulledCount;
+  final bool workspaceTerminated;
+  final String epochId;
+  final String terminatedAt;
 
   const CloudSyncResult({
     required this.success,
@@ -20,6 +23,9 @@ class CloudSyncResult {
     required this.mergedItems,
     this.pushedCount = 0,
     this.pulledCount = 0,
+    this.workspaceTerminated = false,
+    this.epochId = '',
+    this.terminatedAt = '',
   });
 }
 
@@ -337,6 +343,7 @@ class CloudSyncService {
             headers: _headers(config),
             body: jsonEncode({
               'workspaceId': config.workspaceId.trim(),
+              'epochId': config.workspaceEpochId,
               'items': localItems.map((e) => e.toJson()).toList(),
             }),
           )
@@ -357,20 +364,33 @@ class CloudSyncService {
       final pushedCount = decoded is Map<String, dynamic>
           ? (decoded['pushedCount'] as num?)?.toInt() ?? 0
           : 0;
+      final workspaceTerminated = decoded is Map<String, dynamic> &&
+          decoded['workspaceTerminated'] == true;
+      final epochId = decoded is Map<String, dynamic>
+          ? (decoded['epochId']?.toString() ?? '')
+          : '';
+      final terminatedAt = decoded is Map<String, dynamic>
+          ? (decoded['terminatedAt']?.toString() ?? '')
+          : '';
 
       final remoteItems = <TenderItem>[];
       for (final raw in rawItems.whereType<Map<String, dynamic>>()) {
         remoteItems.add(TenderItem.fromJson(raw));
       }
 
-      final merged = mergeItems(localItems, remoteItems);
+      final merged =
+          workspaceTerminated ? remoteItems : mergeItems(localItems, remoteItems);
       return CloudSyncResult(
         success: true,
-        message:
-            'Synced ${merged.where((e) => !e.isDeleted).length} active reminders with Turso ($pushedCount pushed, ${remoteItems.length} total).',
+        message: workspaceTerminated
+            ? 'Workspace database was terminated remotely.'
+            : 'Synced ${merged.where((e) => !e.isDeleted).length} active reminders with Turso ($pushedCount pushed, ${remoteItems.length} total).',
         mergedItems: merged,
         pushedCount: pushedCount,
         pulledCount: remoteItems.length,
+        workspaceTerminated: workspaceTerminated,
+        epochId: epochId,
+        terminatedAt: terminatedAt,
       );
     } catch (e) {
       return CloudSyncResult(
@@ -461,13 +481,28 @@ class CloudSyncService {
   }
 
   /// Syncs Admin, Manager, and Employee profiles with Render or Direct Turso DB.
-  Future<({bool ok, List<UserProfile> profiles, String message})> syncProfiles({
+  Future<
+      ({
+        bool ok,
+        List<UserProfile> profiles,
+        String message,
+        bool workspaceTerminated,
+        String epochId,
+        String terminatedAt,
+      })> syncProfiles({
     required List<UserProfile> localProfiles,
     required SyncConfig config,
     List<String> deletedIds = const [],
   }) async {
     if (!config.isConfigured) {
-      return (ok: false, profiles: localProfiles, message: 'Not configured.');
+      return (
+        ok: false,
+        profiles: localProfiles,
+        message: 'Not configured.',
+        workspaceTerminated: false,
+        epochId: '',
+        terminatedAt: '',
+      );
     }
     final normalized = normalizeEndpointUrl(config.backendUrl);
     final endpointCheck = _validateEndpoint(normalized);
@@ -476,14 +511,25 @@ class CloudSyncService {
         ok: false,
         profiles: localProfiles,
         message: 'API Security Block: ${endpointCheck.reason}',
+        workspaceTerminated: false,
+        epochId: '',
+        terminatedAt: '',
       );
     }
 
     if (isDirectTursoEndpoint(normalized)) {
-      return _syncProfilesDirectTurso(
+      final direct = await _syncProfilesDirectTurso(
         localProfiles: localProfiles,
         config: config,
         deletedIds: deletedIds,
+      );
+      return (
+        ok: direct.ok,
+        profiles: direct.profiles,
+        message: direct.message,
+        workspaceTerminated: false,
+        epochId: '',
+        terminatedAt: '',
       );
     }
 
@@ -494,6 +540,7 @@ class CloudSyncService {
             headers: _headers(config),
             body: jsonEncode({
               'workspaceId': config.workspaceId.trim(),
+              'epochId': config.workspaceEpochId,
               'profiles': localProfiles.map((u) => u.toJson()).toList(),
               'deletedIds': deletedIds,
             }),
@@ -505,6 +552,9 @@ class CloudSyncService {
           ok: false,
           profiles: localProfiles,
           message: 'Profile sync failed (${res.statusCode}): ${res.body}',
+          workspaceTerminated: false,
+          epochId: '',
+          terminatedAt: '',
         );
       }
 
@@ -517,16 +567,38 @@ class CloudSyncService {
           .whereType<Map<String, dynamic>>()
           .map(UserProfile.fromJson)
           .toList();
+      final workspaceTerminated = decoded is Map<String, dynamic> &&
+          decoded['workspaceTerminated'] == true;
+      final epochId = decoded is Map<String, dynamic>
+          ? (decoded['epochId']?.toString() ?? '')
+          : '';
+      final terminatedAt = decoded is Map<String, dynamic>
+          ? (decoded['terminatedAt']?.toString() ?? '')
+          : '';
 
       return (
         ok: true,
-        profiles: synced.isEmpty && localProfiles.isNotEmpty
-            ? localProfiles
-            : synced,
-        message: 'Synced ${synced.length} profile(s) with Turso.',
+        profiles: workspaceTerminated
+            ? synced
+            : (synced.isEmpty && localProfiles.isNotEmpty
+                ? localProfiles
+                : synced),
+        message: workspaceTerminated
+            ? 'Workspace database was terminated remotely.'
+            : 'Synced ${synced.length} profile(s) with Turso.',
+        workspaceTerminated: workspaceTerminated,
+        epochId: epochId,
+        terminatedAt: terminatedAt,
       );
     } catch (e) {
-      return (ok: false, profiles: localProfiles, message: 'Profile sync error: $e');
+      return (
+        ok: false,
+        profiles: localProfiles,
+        message: 'Profile sync error: $e',
+        workspaceTerminated: false,
+        epochId: '',
+        terminatedAt: '',
+      );
     }
   }
 
@@ -633,17 +705,28 @@ class CloudSyncService {
   }
 
   /// Admin-only remote workspace termination (erases reminders, profiles & logs).
-  Future<({bool ok, String message})> terminateWorkspace({
+  Future<({bool ok, String message, String epochId, String terminatedAt})>
+      terminateWorkspace({
     required SyncConfig config,
     required String adminPassword,
   }) async {
     if (!config.isConfigured) {
-      return (ok: true, message: 'Local database terminated.');
+      return (
+        ok: true,
+        message: 'Local database terminated.',
+        epochId: '',
+        terminatedAt: '',
+      );
     }
     final normalized = normalizeEndpointUrl(config.backendUrl);
     final endpointCheck = _validateEndpoint(normalized);
     if (!endpointCheck.isSafe) {
-      return (ok: false, message: 'Endpoint blocked: ${endpointCheck.reason}');
+      return (
+        ok: false,
+        message: 'Endpoint blocked: ${endpointCheck.reason}',
+        epochId: '',
+        terminatedAt: '',
+      );
     }
 
     if (isDirectTursoEndpoint(normalized)) {
@@ -652,10 +735,22 @@ class CloudSyncService {
         await _executeTursoPipeline(config, [
           (sql: 'DELETE FROM meridian_reminders WHERE workspace_id = ?', args: [ws]),
           (sql: 'DELETE FROM meridian_profiles WHERE workspace_id = ?', args: [ws]),
+          (sql: 'DELETE FROM meridian_login_limits WHERE identifier_key LIKE ?', args: ['$ws:%']),
+          (sql: 'DELETE FROM meridian_security_logs WHERE workspace_id = ?', args: [ws]),
         ]);
-        return (ok: true, message: 'Workspace database terminated cleanly.');
+        return (
+          ok: true,
+          message: 'Workspace database terminated cleanly.',
+          epochId: '',
+          terminatedAt: DateTime.now().toUtc().toIso8601String(),
+        );
       } catch (e) {
-        return (ok: false, message: 'Cloud termination failed: $e');
+        return (
+          ok: false,
+          message: 'Cloud termination failed: $e',
+          epochId: '',
+          terminatedAt: '',
+        );
       }
     }
 
@@ -669,17 +764,34 @@ class CloudSyncService {
               'adminPassword': adminPassword,
             }),
           )
-          .timeout(const Duration(seconds: 45));
+          .timeout(const Duration(seconds: 60));
       if (res.statusCode >= 200 && res.statusCode < 300) {
-        return (ok: true, message: 'All workspace data terminated cleanly.');
+        final decoded = jsonDecode(res.body);
+        final epochId = decoded is Map<String, dynamic>
+            ? (decoded['epochId']?.toString() ?? '')
+            : '';
+        final terminatedAt = decoded is Map<String, dynamic>
+            ? (decoded['terminatedAt']?.toString() ?? '')
+            : '';
+        return (
+          ok: true,
+          message: 'All workspace data terminated cleanly.',
+          epochId: epochId,
+          terminatedAt: terminatedAt,
+        );
       }
       final decoded = jsonDecode(res.body);
       final msg = decoded is Map<String, dynamic>
           ? (decoded['error']?.toString() ?? 'Database termination failed.')
           : 'Database termination failed (${res.statusCode}).';
-      return (ok: false, message: msg);
+      return (ok: false, message: msg, epochId: '', terminatedAt: '');
     } catch (e) {
-      return (ok: false, message: 'Cloud termination error: $e');
+      return (
+        ok: false,
+        message: 'Cloud termination error: $e',
+        epochId: '',
+        terminatedAt: '',
+      );
     }
   }
 }

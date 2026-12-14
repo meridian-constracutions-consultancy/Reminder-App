@@ -18,6 +18,8 @@ class SyncConfig {
   final DateTime? lastSyncedAt;
   final bool minimizeToTrayOnClose;
   final bool allowOpenSameOrigin;
+  final String workspaceEpochId;
+  final String lastTerminatedAt;
 
   const SyncConfig({
     this.supabaseUrl = _envBackendUrl,
@@ -29,6 +31,8 @@ class SyncConfig {
     this.lastSyncedAt,
     this.minimizeToTrayOnClose = true,
     this.allowOpenSameOrigin = false,
+    this.workspaceEpochId = '',
+    this.lastTerminatedAt = '',
   });
 
   String get backendUrl => supabaseUrl.trim();
@@ -49,6 +53,8 @@ class SyncConfig {
     DateTime? lastSyncedAt,
     bool? minimizeToTrayOnClose,
     bool? allowOpenSameOrigin,
+    String? workspaceEpochId,
+    String? lastTerminatedAt,
   }) {
     return SyncConfig(
       supabaseUrl: supabaseUrl ?? this.supabaseUrl,
@@ -61,6 +67,8 @@ class SyncConfig {
       minimizeToTrayOnClose:
           minimizeToTrayOnClose ?? this.minimizeToTrayOnClose,
       allowOpenSameOrigin: allowOpenSameOrigin ?? this.allowOpenSameOrigin,
+      workspaceEpochId: workspaceEpochId ?? this.workspaceEpochId,
+      lastTerminatedAt: lastTerminatedAt ?? this.lastTerminatedAt,
     );
   }
 
@@ -74,6 +82,8 @@ class SyncConfig {
         'lastSyncedAt': lastSyncedAt?.toIso8601String(),
         'minimizeToTrayOnClose': minimizeToTrayOnClose,
         'allowOpenSameOrigin': allowOpenSameOrigin,
+        'workspaceEpochId': workspaceEpochId,
+        'lastTerminatedAt': lastTerminatedAt,
       };
 
   factory SyncConfig.fromJson(Map<String, dynamic> json) {
@@ -90,6 +100,8 @@ class SyncConfig {
           : null,
       minimizeToTrayOnClose: json['minimizeToTrayOnClose'] as bool? ?? true,
       allowOpenSameOrigin: json['allowOpenSameOrigin'] as bool? ?? false,
+      workspaceEpochId: json['workspaceEpochId'] as String? ?? '',
+      lastTerminatedAt: json['lastTerminatedAt'] as String? ?? '',
     );
   }
 }

@@ -125,6 +125,23 @@ function createRateLimiter({ windowMs, maxRequests, message }) {
   };
 }
 
+async function getWorkspaceMeta(db, workspaceId) {
+  try {
+    const res = await db.execute({
+      sql: 'SELECT epoch_id, terminated_at FROM meridian_workspace_meta WHERE workspace_id = ? LIMIT 1',
+      args: [workspaceId],
+    });
+    const row = res.rows[0];
+    if (!row) return null;
+    return {
+      epochId: String(row.epoch_id ?? ''),
+      terminatedAt: row.terminated_at ? String(row.terminated_at) : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function logSecurityEvent(db, { workspaceId, eventType, actor, detail }) {
   try {
     await db.execute({
@@ -278,6 +295,7 @@ export function createApp({
         sql: 'SELECT COUNT(*) AS cnt FROM meridian_profiles WHERE workspace_id = ? AND deleted_at IS NULL',
         args: [workspaceId],
       });
+      const meta = await getWorkspaceMeta(db, workspaceId);
       res.json({
         ok: true,
         workspaceId,
@@ -285,6 +303,8 @@ export function createApp({
         hashAlgorithm: 'pbkdf2_sha256',
         activeReminders: Number(remindersCountRes.rows[0]?.cnt ?? 0),
         profiles: Number(profilesCountRes.rows[0]?.cnt ?? 0),
+        epochId: meta?.epochId ?? '',
+        terminatedAt: meta?.terminatedAt ?? null,
         timestamp: new Date().toISOString(),
       });
     } catch (err) {
@@ -510,7 +530,30 @@ export function createApp({
   app.post('/api/reminders/sync', requireApiKey, async (req, res) => {
     try {
       const workspaceId = cleanWorkspaceId(req.body?.workspaceId);
+      const clientEpochId = String(req.body?.epochId ?? '').trim();
       const incoming = Array.isArray(req.body?.items) ? req.body.items : [];
+      const meta = await getWorkspaceMeta(db, workspaceId);
+
+      // Reject pushing stale cached items from a device that hasn't acknowledged workspace termination
+      if (meta && meta.terminatedAt && clientEpochId !== meta.epochId) {
+        const freshRes = await db.execute({
+          sql: 'SELECT payload FROM meridian_reminders WHERE workspace_id = ?',
+          args: [workspaceId],
+        });
+        const items = freshRes.rows
+          .map((row) => safeJsonParse(row.payload))
+          .filter(Boolean);
+        return res.json({
+          ok: true,
+          workspaceId,
+          workspaceTerminated: true,
+          epochId: meta.epochId,
+          terminatedAt: meta.terminatedAt,
+          pushedCount: 0,
+          totalCount: items.length,
+          items,
+        });
+      }
 
       const existingRes = await db.execute({
         sql: 'SELECT id, payload, updated_at FROM meridian_reminders WHERE workspace_id = ?',
@@ -558,6 +601,9 @@ export function createApp({
       res.json({
         ok: true,
         workspaceId,
+        workspaceTerminated: false,
+        epochId: meta?.epochId ?? '',
+        terminatedAt: meta?.terminatedAt ?? null,
         pushedCount,
         totalCount: items.length,
         items,
@@ -579,7 +625,15 @@ export function createApp({
       const profiles = result.rows
         .map((row) => safeJsonParse(row.payload))
         .filter(Boolean);
-      res.json({ ok: true, workspaceId, profiles });
+      const meta = await getWorkspaceMeta(db, workspaceId);
+      res.json({
+        ok: true,
+        workspaceId,
+        workspaceTerminated: false,
+        epochId: meta?.epochId ?? '',
+        terminatedAt: meta?.terminatedAt ?? null,
+        profiles,
+      });
     } catch (err) {
       res.status(500).json({ ok: false, error: String(err?.message ?? err) });
     }
@@ -588,11 +642,33 @@ export function createApp({
   app.post('/api/profiles/sync', requireApiKey, async (req, res) => {
     try {
       const workspaceId = cleanWorkspaceId(req.body?.workspaceId);
+      const clientEpochId = String(req.body?.epochId ?? '').trim();
       const incoming = Array.isArray(req.body?.profiles) ? req.body.profiles : [];
       const deletedIds = Array.isArray(req.body?.deletedIds)
         ? req.body.deletedIds.map((id) => String(id).trim()).filter(Boolean)
         : [];
       const nowIso = new Date().toISOString();
+      const meta = await getWorkspaceMeta(db, workspaceId);
+
+      // Reject pushing stale cached profiles from a device that hasn't acknowledged workspace termination
+      if (meta && meta.terminatedAt && clientEpochId !== meta.epochId) {
+        const freshRes = await db.execute({
+          sql: `SELECT payload FROM meridian_profiles
+                WHERE workspace_id = ? AND deleted_at IS NULL`,
+          args: [workspaceId],
+        });
+        const profiles = freshRes.rows
+          .map((row) => safeJsonParse(row.payload))
+          .filter(Boolean);
+        return res.json({
+          ok: true,
+          workspaceId,
+          workspaceTerminated: true,
+          epochId: meta.epochId,
+          terminatedAt: meta.terminatedAt,
+          profiles,
+        });
+      }
 
       for (const delId of deletedIds) {
         await db.execute({
@@ -689,7 +765,14 @@ export function createApp({
         .map((row) => safeJsonParse(row.payload))
         .filter(Boolean);
 
-      res.json({ ok: true, workspaceId, profiles });
+      res.json({
+        ok: true,
+        workspaceId,
+        workspaceTerminated: false,
+        epochId: meta?.epochId ?? '',
+        terminatedAt: meta?.terminatedAt ?? null,
+        profiles,
+      });
     } catch (err) {
       res.status(500).json({ ok: false, error: String(err?.message ?? err) });
     }
@@ -807,7 +890,25 @@ export function createApp({
         args: [workspaceId],
       });
 
-      return res.json({ ok: true, workspaceId, terminated: true });
+      const epochId = crypto.randomUUID();
+      const terminatedAt = new Date().toISOString();
+      await db.execute({
+        sql: `INSERT INTO meridian_workspace_meta (workspace_id, epoch_id, terminated_at, updated_at)
+              VALUES (?, ?, ?, ?)
+              ON CONFLICT (workspace_id) DO UPDATE SET
+                epoch_id = excluded.epoch_id,
+                terminated_at = excluded.terminated_at,
+                updated_at = excluded.updated_at`,
+        args: [workspaceId, epochId, terminatedAt, terminatedAt],
+      });
+
+      return res.json({
+        ok: true,
+        workspaceId,
+        terminated: true,
+        epochId,
+        terminatedAt,
+      });
     } catch (err) {
       return res.status(500).json({ ok: false, error: String(err?.message ?? err) });
     }
