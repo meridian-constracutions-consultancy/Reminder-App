@@ -733,6 +733,170 @@ export function createApp({
     }
   });
 
+  // Public Legal & Privacy Policy endpoint for Google Play, Windows Store & Regulatory Verification
+  app.get(['/privacy-policy', '/privacy'], (_req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — Meridian Constructions Reminder App</title>
+  <style>
+    :root {
+      --canvas: #F6F5F0;
+      --card: #FFFFFF;
+      --navy: #172542;
+      --navy-mid: #253B66;
+      --brass: #C28E3B;
+      --ink: #14213B;
+      --muted: #4F607A;
+      --border: #DCE3EE;
+      --ok: #159C6F;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--canvas);
+      color: var(--ink);
+      line-height: 1.6;
+      padding: 28px 16px 48px;
+    }
+    .wrap {
+      max-width: 820px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      overflow: hidden;
+      box-shadow: 0 18px 40px rgba(23, 37, 66, 0.1);
+    }
+    header {
+      background: linear-gradient(135deg, var(--navy), var(--navy-mid));
+      color: #FFFFFF;
+      padding: 28px 28px 24px;
+    }
+    .eyebrow {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 1.2px;
+      color: #DDA852;
+      text-transform: uppercase;
+      margin: 0 0 6px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 24px;
+      font-weight: 800;
+    }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 16px 28px;
+      background: #F1F4F9;
+      border-bottom: 1px solid var(--border);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--navy);
+    }
+    .pill {
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      padding: 4px 12px;
+      border-radius: 999px;
+    }
+    main { padding: 24px 28px 30px; }
+    section {
+      margin-bottom: 20px;
+      padding: 18px;
+      border-radius: 14px;
+      background: #FAF9F6;
+      border: 1px solid var(--border);
+    }
+    h2 {
+      margin: 0 0 10px;
+      font-size: 16px;
+      color: var(--navy);
+    }
+    ul {
+      margin: 0;
+      padding-left: 20px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    li { margin-bottom: 8px; }
+    footer {
+      padding: 16px 28px;
+      border-top: 1px solid var(--border);
+      background: #F1F4F9;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <p class="eyebrow">Meridian Constructions · Official Legal &amp; Data Protection Policy</p>
+      <h1>Privacy Policy — Meridian Constructions Reminder App</h1>
+    </header>
+    <div class="meta">
+      <span class="pill">Effective Date: December 14, 2026</span>
+      <span class="pill">Platforms: Android APK, Windows EXE &amp; Web</span>
+      <span class="pill">Security: PBKDF2-HMAC-SHA256 &amp; HTTPS</span>
+    </div>
+    <main>
+      <section>
+        <h2>1. Information &amp; Data We Collect</h2>
+        <ul>
+          <li><strong>User Identity &amp; Profile Data:</strong> Full Name, Username, Mail ID or Mobile Number, and Role Permission Level (Admin, Manager Profile, or Normal User) strictly for authenticated workspace access.</li>
+          <li><strong>Task &amp; Reminder Records:</strong> Reminder Title, Optional Tender ID and Client Name (for Tender reminders), Location/Site, Category or Custom Category label, Due Dates, Multi-slot Notification Rules, and Selected Alert Tune.</li>
+          <li><strong>Security &amp; Audit Logs:</strong> Login failure counters, rate-limit lockout timestamps, idle auto-lock records, and authentication audit events for security verification.</li>
+        </ul>
+      </section>
+      <section>
+        <h2>2. Cryptographic Credential Protection</h2>
+        <ul>
+          <li><strong>Zero Plaintext Storage:</strong> Passwords and 4 to 8 digit PIN locks are never stored or displayed in plaintext on devices, in Employee lists, or in the cloud database.</li>
+          <li><strong>PBKDF2-HMAC-SHA256 Hashing:</strong> Every Password and PIN is salted with a unique 16-byte random salt and hashed using 10,000 PBKDF2-HMAC-SHA256 iterations.</li>
+          <li><strong>Brute-Force Rate Limiting &amp; Auto-Lock:</strong> Escalating login lockouts after 5 invalid attempts and automatic idle session logout (default 5 minutes) protect unauthorized access.</li>
+        </ul>
+      </section>
+      <section>
+        <h2>3. Data Storage, Encrypted Sync &amp; Zero Tracking</h2>
+        <ul>
+          <li><strong>Local Offline Storage:</strong> Reminder schedules and encrypted profile records are stored on-device so offline notifications and alarms work reliably without internet.</li>
+          <li><strong>Encrypted HTTPS Sync:</strong> Workspace data synchronizes exclusively over HTTPS to Meridian Constructions' Render + Turso (libSQL) backend with strict SSRF/URL security checks.</li>
+          <li><strong>No Ad Tech or Data Selling:</strong> We do not collect advertising IDs, tracking cookies, or background GPS location, and we never sell or rent user data to third parties.</li>
+        </ul>
+      </section>
+      <section>
+        <h2>4. Device Permissions (Android APK &amp; Windows EXE)</h2>
+        <ul>
+          <li><strong>Notifications, Exact Alarms &amp; Boot Receiver:</strong> Used strictly to trigger scheduled pop-up reminders and offline alarms on time, even after reboot or while closed.</li>
+          <li><strong>Internet Access:</strong> Used strictly for encrypted HTTPS workspace synchronization across Android, Windows, and Web.</li>
+          <li><strong>Optional File Selection:</strong> Used only when you manually select a custom notification sound file.</li>
+        </ul>
+      </section>
+      <section>
+        <h2>5. Data Retention, Deletion &amp; Legal Compliance</h2>
+        <ul>
+          <li><strong>Automated Retention:</strong> Completed standard reminders are automatically removed after their due date; annual statutory categories (Income Tax &amp; Software License Renewal) roll forward annually.</li>
+          <li><strong>User &amp; Admin Controls:</strong> Authorized users and Admins may update or delete reminders and remove employee profiles at any time.</li>
+          <li><strong>Statutory Alignment:</strong> Maintained in accordance with India's Digital Personal Data Protection Act, 2023 (DPDP Act), Information Technology Act security practices, and corporate audit compliance.</li>
+        </ul>
+      </section>
+    </main>
+    <footer>
+      Data Fiduciary: <strong>Meridian Constructions</strong> &middot; Public Verification URL: <code>https://reminder-app-m9rt.onrender.com/privacy-policy</code>
+    </footer>
+  </div>
+</body>
+</html>`);
+  });
+
   if (hasWebBundle) {
     app.get('*', (req, res, next) => {
       if (

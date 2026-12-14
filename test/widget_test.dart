@@ -675,6 +675,60 @@ void main() {
       expect(controller.listFilter, TenderListFilter.under8Hours);
       expect(tester.takeException(), isNull);
 
+      await tester.tap(find.byIcon(Icons.policy_outlined).first);
+      await tester.pumpAndSettle();
+      expect(find.text('Privacy Policy & Data Protection'), findsOneWidget);
+      expect(find.text('01. Information & Data We Collect'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('02. Cryptographic Credential Protection'),
+        250,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(
+        find.text('02. Cryptographic Credential Protection'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Acknowledge & Close'));
+      await tester.pumpAndSettle();
+      expect(find.text('Privacy Policy & Data Protection'), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+    });
+
+    testWidgets('Privacy Policy opens cleanly on login screen before auth',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferences.setMockInitialValues({});
+      final controller = AppController(enablePlatformServices: false);
+      await tester.runAsync(() => controller.initialize());
+
+      await tester.pumpWidget(MeridianReminderApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.byIcon(Icons.policy_outlined));
+      await tester.tap(find.byIcon(Icons.policy_outlined));
+      await tester.pumpAndSettle();
+      expect(find.text('Privacy Policy & Data Protection'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('05. Data Retention, User Rights & Legal Compliance'),
+        300,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(
+        find.text('05. Data Retention, User Rights & Legal Compliance'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Acknowledge & Close'));
+      await tester.pumpAndSettle();
+      expect(find.text('Privacy Policy & Data Protection'), findsNothing);
+      expect(tester.takeException(), isNull);
+
       await tester.pumpWidget(const SizedBox.shrink());
       controller.dispose();
     });

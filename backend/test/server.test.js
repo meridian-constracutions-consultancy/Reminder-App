@@ -260,6 +260,21 @@ test('root serves bundled Flutter Web UI when backend/public/index.html is prese
   }
 });
 
+test('privacy-policy endpoint serves official legal & PBKDF2 privacy HTML', async () => {
+  const { baseUrl, cleanup } = await startTestServer();
+  try {
+    const res = await fetch(`${baseUrl}/privacy-policy`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type') ?? '', /text\/html/i);
+    const html = await res.text();
+    assert.ok(html.includes('Meridian Constructions'));
+    assert.ok(html.includes('PBKDF2-HMAC-SHA256'));
+    assert.ok(html.includes('Digital Personal Data Protection Act'));
+  } finally {
+    await cleanup();
+  }
+});
+
 test('loadLocalEnvFile populates missing env keys without overwriting set values', () => {
   const tmpFile = path.join(os.tmpdir(), `meridian-env-${Date.now()}.env`);
   fs.writeFileSync(

@@ -7,6 +7,7 @@ import '../widgets/alert_popup_dialog.dart';
 import '../widgets/blueprint_graphics.dart';
 import '../widgets/create_profile_dialog.dart';
 import '../widgets/force_credential_reset_dialog.dart';
+import '../widgets/privacy_policy_dialog.dart';
 import '../widgets/security_users_dialog.dart';
 import '../widgets/tender_form_sheet.dart';
 import 'calendar_screen.dart';
@@ -270,12 +271,22 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                             ],
                           ),
                         ),
+                        IconButton(
+                          tooltip: 'Privacy Policy',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => PrivacyPolicyDialog.show(context),
+                          icon: const Icon(
+                            Icons.policy_outlined,
+                            color: MeridianColors.inkSecondary,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
                         InkWell(
                           onTap: () => SecurityUsersDialog.show(context, c),
                           borderRadius: BorderRadius.circular(22),
                           child: Container(
                             constraints: BoxConstraints(
-                              maxWidth: isWide ? 280 : 124,
+                              maxWidth: isWide ? 280 : 108,
                             ),
                             padding: const EdgeInsets.symmetric(
                               horizontal: 12,
@@ -422,6 +433,33 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                           label: Text('Calendar'),
                         ),
                       ],
+                      trailing: Expanded(
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(10, 8, 10, 16),
+                            child: isExtendedRail
+                                ? OutlinedButton.icon(
+                                    onPressed: () =>
+                                        PrivacyPolicyDialog.show(context),
+                                    icon: const Icon(
+                                      Icons.policy_outlined,
+                                      size: 17,
+                                    ),
+                                    label: const Text('Privacy Policy'),
+                                  )
+                                : IconButton(
+                                    tooltip: 'Privacy Policy',
+                                    onPressed: () =>
+                                        PrivacyPolicyDialog.show(context),
+                                    icon: const Icon(
+                                      Icons.policy_outlined,
+                                      color: MeridianColors.inkSecondary,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 if (isWide)

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/blueprint_graphics.dart';
+import '../widgets/privacy_policy_dialog.dart';
 
 class ProfileLoginScreen extends StatefulWidget {
   final AppController controller;
@@ -176,6 +177,55 @@ class _ProfileLoginScreenState extends State<ProfileLoginScreen> {
                         _buildAdminSetupFields()
                       else
                         _buildLoginFields(),
+                      const SizedBox(height: 16),
+                      const Divider(
+                        height: 1,
+                        color: MeridianColors.borderSubtle,
+                      ),
+                      const SizedBox(height: 12),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => PrivacyPolicyDialog.show(context),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: MeridianColors.panelTint.withOpacity(0.7),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: MeridianColors.borderSubtle,
+                            ),
+                          ),
+                          child: const Row(
+                            children: [
+                              Icon(
+                                Icons.policy_outlined,
+                                size: 17,
+                                color: MeridianColors.navyDeep,
+                              ),
+                              SizedBox(width: 9),
+                              Expanded(
+                                child: Text(
+                                  'Privacy Policy & Legal Verification — View data protection & PBKDF2 security notice',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: MeridianColors.inkSecondary,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(width: 6),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: MeridianColors.inkMuted,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                       ],
                     ),
                   ),
