@@ -5,8 +5,10 @@ import '../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import 'blueprint_graphics.dart';
 
-/// Mandatory first-time login pop-up for newly created Manager or Normal User
-/// profiles to set their own personal strong Password and 4-8 digit PIN Lock.
+/// Mandatory security reset pop-up for Manager or Normal User accounts:
+/// - If Admin reset only PIN: shows New PIN + Confirm New PIN.
+/// - If Admin reset only Password: shows New Password + Confirm New Password.
+/// - On initial employee login: shows both Password + Confirm and PIN + Confirm.
 class ForceCredentialResetDialog extends StatefulWidget {
   final AppController controller;
   const ForceCredentialResetDialog({super.key, required this.controller});
@@ -41,6 +43,7 @@ class _ForceCredentialResetDialogState
   final _pwdCtrl = TextEditingController();
   final _confirmPwdCtrl = TextEditingController();
   final _pinCtrl = TextEditingController();
+  final _confirmPinCtrl = TextEditingController();
 
   bool _obscurePwd = true;
   bool _obscurePin = true;
@@ -52,6 +55,7 @@ class _ForceCredentialResetDialogState
     _pwdCtrl.dispose();
     _confirmPwdCtrl.dispose();
     _pinCtrl.dispose();
+    _confirmPinCtrl.dispose();
     super.dispose();
   }
 
@@ -65,6 +69,7 @@ class _ForceCredentialResetDialogState
       newPassword: _pwdCtrl.text,
       confirmPassword: _confirmPwdCtrl.text,
       newPin: _pinCtrl.text,
+      confirmPin: _confirmPinCtrl.text,
     );
     if (!mounted) return;
     if (!res.ok) {
@@ -83,6 +88,22 @@ class _ForceCredentialResetDialogState
   @override
   Widget build(BuildContext context) {
     final user = widget.controller.currentUser;
+    final needsPwd = user == null ||
+        user.mustResetPassword ||
+        (!user.mustResetPin && user.mustResetCredentials);
+    final needsPin = user == null ||
+        user.mustResetPin ||
+        (!user.mustResetPassword && user.mustResetCredentials);
+
+    final title = (needsPwd && needsPin)
+        ? 'Create New Password & PIN'
+        : (needsPin ? 'Create New PIN Lock' : 'Create New Password');
+    final subtitle = (needsPwd && needsPin)
+        ? 'Welcome ${user?.name ?? ''} (${user?.role.label ?? ''}). Set your own private strong Password and 4-8 digit PIN Lock.'
+        : (needsPin
+            ? 'Your PIN Lock was reset by Admin. Set a new private 4-8 digit PIN Lock so only you know it.'
+            : 'Your Password was reset by Admin. Set a new private strong Password so only you know it.');
+
     return Padding(
       padding: const EdgeInsets.all(22),
       child: SingleChildScrollView(
@@ -99,7 +120,7 @@ class _ForceCredentialResetDialogState
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'FIRST-TIME LOGIN SECURITY',
+                        'PRIVATE CREDENTIAL SETUP',
                         style: TextStyle(
                           fontSize: 10.5,
                           fontWeight: FontWeight.w800,
@@ -109,7 +130,7 @@ class _ForceCredentialResetDialogState
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Create New Password & PIN',
+                        title,
                         style: Theme.of(context).textTheme.headlineSmall,
                       ),
                     ],
@@ -119,70 +140,92 @@ class _ForceCredentialResetDialogState
             ),
             const SizedBox(height: 12),
             Text(
-              'Welcome ${user?.name ?? ''} (${user?.role.label ?? ''}). Since this is your first login, set your own strong Password and 4-8 digit PIN Lock.',
+              subtitle,
               style: const TextStyle(
                 fontSize: 12.5,
                 color: MeridianColors.inkSecondary,
                 height: 1.4,
               ),
             ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _pwdCtrl,
-              obscureText: _obscurePwd,
-              decoration: InputDecoration(
-                labelText: 'Create New Password *',
-                hintText: 'Enter valid password',
-                prefixIcon: const Icon(Icons.password_rounded),
-                suffixIcon: IconButton(
-                  onPressed: () => setState(() => _obscurePwd = !_obscurePwd),
-                  icon: Icon(
-                    _obscurePwd
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
+            if (needsPwd) ...[
+              const SizedBox(height: 16),
+              TextField(
+                controller: _pwdCtrl,
+                obscureText: _obscurePwd,
+                decoration: InputDecoration(
+                  labelText: 'Create New Password *',
+                  hintText: 'Enter valid password',
+                  prefixIcon: const Icon(Icons.password_rounded),
+                  suffixIcon: IconButton(
+                    onPressed: () =>
+                        setState(() => _obscurePwd = !_obscurePwd),
+                    icon: Icon(
+                      _obscurePwd
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(height: 5),
-            const Text(
-              'Enter valid strong password',
-              style: TextStyle(fontSize: 11, color: MeridianColors.inkMuted),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _confirmPwdCtrl,
-              obscureText: _obscurePwd,
-              decoration: const InputDecoration(
-                labelText: 'Confirm New Password *',
-                hintText: 'Re-enter new password',
-                prefixIcon: Icon(Icons.check_circle_outline_rounded),
+              const SizedBox(height: 5),
+              const Text(
+                'Enter valid strong password',
+                style: TextStyle(fontSize: 11, color: MeridianColors.inkMuted),
               ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _pinCtrl,
-              obscureText: _obscurePin,
-              keyboardType: TextInputType.number,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(8),
-              ],
-              onSubmitted: (_) => _submit(),
-              decoration: InputDecoration(
-                labelText: 'Create New PIN Lock (4 to 8 digits) *',
-                hintText: 'Enter valid strong PIN',
-                prefixIcon: const Icon(Icons.pin_outlined),
-                suffixIcon: IconButton(
-                  onPressed: () => setState(() => _obscurePin = !_obscurePin),
-                  icon: Icon(
-                    _obscurePin
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
+              const SizedBox(height: 12),
+              TextField(
+                controller: _confirmPwdCtrl,
+                obscureText: _obscurePwd,
+                onSubmitted: needsPin ? null : (_) => _submit(),
+                decoration: const InputDecoration(
+                  labelText: 'Confirm New Password *',
+                  hintText: 'Re-enter new password',
+                  prefixIcon: Icon(Icons.check_circle_outline_rounded),
+                ),
+              ),
+            ],
+            if (needsPin) ...[
+              const SizedBox(height: 14),
+              TextField(
+                controller: _pinCtrl,
+                obscureText: _obscurePin,
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(8),
+                ],
+                decoration: InputDecoration(
+                  labelText: 'Create New PIN Lock (4 to 8 digits) *',
+                  hintText: 'Enter valid strong PIN',
+                  prefixIcon: const Icon(Icons.pin_outlined),
+                  suffixIcon: IconButton(
+                    onPressed: () =>
+                        setState(() => _obscurePin = !_obscurePin),
+                    icon: Icon(
+                      _obscurePin
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
                   ),
                 ),
               ),
-            ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _confirmPinCtrl,
+                obscureText: _obscurePin,
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(8),
+                ],
+                onSubmitted: (_) => _submit(),
+                decoration: const InputDecoration(
+                  labelText: 'Confirm New PIN Lock *',
+                  hintText: 'Re-enter new PIN lock',
+                  prefixIcon: Icon(Icons.check_circle_outline_rounded),
+                ),
+              ),
+            ],
             if (_errorMsg != null) ...[
               const SizedBox(height: 12),
               Container(
@@ -220,7 +263,11 @@ class _ForceCredentialResetDialogState
                 ElevatedButton.icon(
                   onPressed: _saving ? null : _submit,
                   icon: const Icon(Icons.verified_user_rounded, size: 18),
-                  label: const Text('Save New Password & PIN'),
+                  label: Text(
+                    (needsPwd && needsPin)
+                        ? 'Save New Password & PIN'
+                        : (needsPin ? 'Save New PIN' : 'Save New Password'),
+                  ),
                 ),
               ],
             ),

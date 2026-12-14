@@ -7,6 +7,7 @@ import '../widgets/alert_popup_dialog.dart';
 import '../widgets/blueprint_graphics.dart';
 import '../widgets/create_profile_dialog.dart';
 import '../widgets/force_credential_reset_dialog.dart';
+import '../widgets/master_key_dialog.dart';
 import '../widgets/privacy_policy_dialog.dart';
 import '../widgets/security_users_dialog.dart';
 import '../widgets/tender_form_sheet.dart';
@@ -29,12 +30,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _tabIndex = 0;
   String? _shownAlertId;
   bool _showingForceReset = false;
+  bool _showingMasterKey = false;
+  String? _shownMasterKey;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.controller.addListener(_onControllerChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _onControllerChanged();
+    });
     widget.controller.trayService.onNewTenderRequested = () {
       if (mounted) _openTenderForm();
     };
@@ -63,7 +69,25 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _onControllerChanged() {
     final user = widget.controller.currentUser;
-    if (user != null && user.mustResetCredentials && !_showingForceReset) {
+    final masterKey = widget.controller.pendingAdminMasterKey;
+    if (user != null &&
+        masterKey != null &&
+        !_showingMasterKey &&
+        _shownMasterKey != masterKey) {
+      _showingMasterKey = true;
+      _shownMasterKey = masterKey;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) {
+          _showingMasterKey = false;
+          return;
+        }
+        await MasterKeyDialog.show(context, masterKey: masterKey);
+        widget.controller.clearPendingAdminMasterKey();
+        _showingMasterKey = false;
+      });
+    }
+
+    if (user != null && user.requiresCredentialReset && !_showingForceReset) {
       _showingForceReset = true;
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) {

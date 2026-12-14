@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -432,6 +433,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // Master Key popup opens on initial Admin creation with Copy & Esc/Close
+      expect(find.text('Save Your Recovery Key'), findsOneWidget);
+      final initialMasterKey = controller.pendingAdminMasterKey!;
+      expect(initialMasterKey, startsWith('MCR-'));
+      expect(find.text(initialMasterKey), findsOneWidget);
+      await tester.tap(find.text('Copy Master Key'));
+      await tester.pumpAndSettle();
+      expect(find.text('Copied'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Save Your Recovery Key'), findsNothing);
+      expect(controller.pendingAdminMasterKey, isNull);
+
       expect(find.text('Home'), findsOneWidget);
       expect(find.text('Meridian Owner • Admin'), findsOneWidget);
       expect(find.text('Create Profile'), findsNothing);
@@ -523,6 +537,10 @@ void main() {
       );
       await tester.enterText(
         find.widgetWithText(TextField, 'Create New PIN Lock (4 to 8 digits) *'),
+        '6941',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Confirm New PIN Lock *'),
         '6941',
       );
       await tester.tap(find.text('Save New Password & PIN'));
@@ -677,27 +695,29 @@ void main() {
 
       await tester.tap(find.byIcon(Icons.policy_outlined).first);
       await tester.pumpAndSettle();
-      expect(find.text('Privacy Policy & Data Protection'), findsOneWidget);
+      expect(find.text('Privacy Policy & Terms'), findsOneWidget);
       expect(find.text('01. Information & Data We Collect'), findsOneWidget);
+      expect(find.textContaining('PBKDF2'), findsNothing);
+      expect(find.textContaining('Turso'), findsNothing);
       await tester.scrollUntilVisible(
-        find.text('02. Cryptographic Credential Protection'),
+        find.text('02. Confidentiality & Privacy Protection'),
         250,
         scrollable: find.byType(Scrollable).last,
       );
       expect(
-        find.text('02. Cryptographic Credential Protection'),
+        find.text('02. Confidentiality & Privacy Protection'),
         findsOneWidget,
       );
       await tester.tap(find.text('Acknowledge & Close'));
       await tester.pumpAndSettle();
-      expect(find.text('Privacy Policy & Data Protection'), findsNothing);
+      expect(find.text('Privacy Policy & Terms'), findsNothing);
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox.shrink());
       controller.dispose();
     });
 
-    testWidgets('Privacy Policy opens cleanly on login screen before auth',
+    testWidgets('Privacy Policy & Terms opens cleanly on login screen before auth',
         (tester) async {
       tester.view.physicalSize = const Size(1280, 820);
       tester.view.devicePixelRatio = 1.0;
@@ -714,20 +734,259 @@ void main() {
       await tester.ensureVisible(find.byIcon(Icons.policy_outlined));
       await tester.tap(find.byIcon(Icons.policy_outlined));
       await tester.pumpAndSettle();
-      expect(find.text('Privacy Policy & Data Protection'), findsOneWidget);
+      expect(find.text('Privacy Policy & Terms'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('05. Data Retention, User Rights & Legal Compliance'),
-        300,
+        find.text('06. Terms & Conditions of Use'),
+        350,
         scrollable: find.byType(Scrollable).last,
       );
       expect(
-        find.text('05. Data Retention, User Rights & Legal Compliance'),
+        find.text('06. Terms & Conditions of Use'),
         findsOneWidget,
       );
       await tester.tap(find.text('Acknowledge & Close'));
       await tester.pumpAndSettle();
-      expect(find.text('Privacy Policy & Data Protection'), findsNothing);
+      expect(find.text('Privacy Policy & Terms'), findsNothing);
       expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+    });
+
+    testWidgets(
+        'Admin Master Key recovery rotates key, Admin resets employee PIN/Password selectively, and Admin terminates DB with Password only',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferences.setMockInitialValues({});
+      final controller = AppController(enablePlatformServices: false);
+      await tester.runAsync(() => controller.initialize());
+
+      final reg = await controller.registerInitialAdmin(
+        name: 'Harsh Admin',
+        username: 'harshadmin',
+        contact: 'harsh@meridian.in',
+        password: 'Admin@123',
+        confirmPassword: 'Admin@123',
+        pin: '4829',
+      );
+      expect(reg.ok, isTrue);
+      final firstMasterKey = controller.pendingAdminMasterKey!;
+      expect(firstMasterKey, startsWith('MCR-'));
+      controller.clearPendingAdminMasterKey();
+
+      final empRes = await controller.createCustomUser(
+        name: 'Riya Site',
+        username: 'riya',
+        contact: '9876543210',
+        role: UserRole.manager,
+        password: 'Temp@123',
+        pin: '5839',
+      );
+      expect(empRes.ok, isTrue);
+      final empId = controller.userProfiles.last.id;
+
+      // Riya completes initial credential setup once so neither flag is pending
+      await controller.authenticateWithId(
+        identifier: 'riya',
+        secret: '5839',
+        usePin: true,
+      );
+      await controller.completeFirstTimeCredentialSetup(
+        newPassword: 'Riya@2026',
+        confirmPassword: 'Riya@2026',
+        newPin: '6731',
+        confirmPin: '6731',
+      );
+
+      // Admin logs back in and resets ONLY Riya's PIN
+      await controller.authenticateWithId(
+        identifier: 'harshadmin',
+        secret: '4829',
+        usePin: true,
+      );
+      final resetPinRes = await controller.resetUserPin(
+        userId: empId,
+        newPin: '7294',
+      );
+      expect(resetPinRes.ok, isTrue);
+      controller.lockSession();
+
+      await tester.pumpWidget(MeridianReminderApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.widgetWithText(TextField, 'Enter ID *'), 'riya');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Enter PIN Lock *'),
+        '7294',
+      );
+      await tester.tap(find.text('Unlock Meridian Reminder'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      // Only New PIN + Confirm New PIN fields appear (not Password fields)
+      expect(find.text('Create New PIN Lock'), findsOneWidget);
+      expect(find.text('Create New Password *'), findsNothing);
+      expect(find.text('Create New PIN Lock (4 to 8 digits) *'), findsOneWidget);
+      expect(find.text('Confirm New PIN Lock *'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Create New PIN Lock (4 to 8 digits) *'),
+        '8391',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Confirm New PIN Lock *'),
+        '8391',
+      );
+      await tester.tap(find.text('Save New PIN'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Create New PIN Lock'), findsNothing);
+
+      // Admin resets ONLY Riya's Password -> auto-logouts Riya -> only Password fields appear
+      await controller.authenticateWithId(
+        identifier: 'harshadmin',
+        secret: '4829',
+        usePin: true,
+      );
+      final resetPwdRes = await controller.resetUserPassword(
+        userId: empId,
+        newPassword: 'TempReset@1',
+      );
+      expect(resetPwdRes.ok, isTrue);
+      controller.lockSession();
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.widgetWithText(TextField, 'Enter ID *'), 'riya');
+      await tester.tap(find.text('Password'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Enter Password *'),
+        'TempReset@1',
+      );
+      await tester.tap(find.text('Unlock Meridian Reminder'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Create New Password'), findsOneWidget);
+      expect(find.text('Create New PIN Lock (4 to 8 digits) *'), findsNothing);
+      expect(find.text('Create New Password *'), findsOneWidget);
+      expect(find.text('Confirm New Password *'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Create New Password *'),
+        'RiyaPrivate@99',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Confirm New Password *'),
+        'RiyaPrivate@99',
+      );
+      await tester.tap(find.text('Save New Password'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Create New Password'), findsNothing);
+
+      // Admin forgets password -> recovers via Master Key -> receives new Master Key, old invalidated
+      controller.lockSession();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Forgot Password or PIN?'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Admin ID *'),
+        'harshadmin',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Enter Admin Master Key *'),
+        firstMasterKey,
+      );
+      await tester.tap(find.text('Verify Master Key'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'New Password *'),
+        'Admin@999',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Confirm New Password *'),
+        'Admin@999',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'New PIN Lock (4 to 8 digits) *'),
+        '6194',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Confirm New PIN Lock *'),
+        '6194',
+      );
+      await tester.tap(find.text('Update & Generate New Key'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Save Your Recovery Key'), findsOneWidget);
+      final rotatedMasterKey = controller.pendingAdminMasterKey!;
+      expect(rotatedMasterKey, isNot(equals(firstMasterKey)));
+      final oldCheck = await controller.verifyAdminMasterKey(
+        identifier: 'harshadmin',
+        masterKey: firstMasterKey,
+      );
+      expect(oldCheck.ok, isFalse);
+
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+
+      // Terminate complete database via My Profile rejects PIN / wrong password, accepts Password
+      await tester.runAsync(() => controller.loadSampleConstructionTenders());
+      await tester.tap(find.text('Harsh Admin • Admin'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Terminate Complete Database'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.drag(find.byType(ListView).last, const Offset(0, -160));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Terminate Complete Database'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Enter Admin Password *'),
+        '6194',
+      );
+      await tester.tap(find.text('Confirm Terminate'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Incorrect Admin password'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Enter Admin Password *'),
+        'Admin@999',
+      );
+      await tester.tap(find.text('Confirm Terminate'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(controller.userProfiles, isEmpty);
+      expect(controller.visibleItems, isEmpty);
+      expect(find.text('FIRST-TIME ADMIN PROFILE SETUP'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
       controller.dispose();

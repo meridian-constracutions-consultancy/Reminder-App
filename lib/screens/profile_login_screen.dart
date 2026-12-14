@@ -208,7 +208,7 @@ class _ProfileLoginScreenState extends State<ProfileLoginScreen> {
                               SizedBox(width: 9),
                               Expanded(
                                 child: Text(
-                                  'Privacy Policy & Legal Verification — View data protection & PBKDF2 security notice',
+                                  'Privacy Policy & Terms and Conditions — View data usage & legal terms',
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w600,
@@ -350,10 +350,54 @@ class _ProfileLoginScreenState extends State<ProfileLoginScreen> {
     );
   }
 
+  Future<void> _openAdminRecovery() async {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _AdminMasterKeyRecoveryDialog(
+        controller: widget.controller,
+      ),
+    );
+  }
+
   Widget _buildLoginFields() {
+    final notice = widget.controller.authNotice;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (notice != null && notice.isNotEmpty) ...[
+          Container(
+            padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(
+              color: MeridianColors.amberBg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: MeridianColors.amberTomorrow.withOpacity(0.4),
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.info_outline_rounded,
+                  size: 17,
+                  color: MeridianColors.amberTomorrow,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    notice,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: MeridianColors.inkPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         TextField(
           controller: _loginIdCtrl,
           decoration: const InputDecoration(
@@ -438,7 +482,287 @@ class _ProfileLoginScreenState extends State<ProfileLoginScreen> {
           icon: const Icon(Icons.login_rounded, size: 19),
           label: const Text('Unlock Meridian Reminder'),
         ),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: _submitting ? null : _openAdminRecovery,
+            icon: const Icon(Icons.vpn_key_outlined, size: 16),
+            label: const Text('Forgot Password or PIN?'),
+          ),
+        ),
       ],
+    );
+  }
+}
+
+class _AdminMasterKeyRecoveryDialog extends StatefulWidget {
+  final AppController controller;
+  const _AdminMasterKeyRecoveryDialog({required this.controller});
+
+  @override
+  State<_AdminMasterKeyRecoveryDialog> createState() =>
+      _AdminMasterKeyRecoveryDialogState();
+}
+
+class _AdminMasterKeyRecoveryDialogState
+    extends State<_AdminMasterKeyRecoveryDialog> {
+  final _idCtrl = TextEditingController();
+  final _masterKeyCtrl = TextEditingController();
+  final _newPwdCtrl = TextEditingController();
+  final _confirmPwdCtrl = TextEditingController();
+  final _newPinCtrl = TextEditingController();
+  final _confirmPinCtrl = TextEditingController();
+
+  bool _keyVerified = false;
+  bool _obscurePwd = true;
+  bool _obscurePin = true;
+  bool _working = false;
+  String? _errorMsg;
+
+  @override
+  void dispose() {
+    _idCtrl.dispose();
+    _masterKeyCtrl.dispose();
+    _newPwdCtrl.dispose();
+    _confirmPwdCtrl.dispose();
+    _newPinCtrl.dispose();
+    _confirmPinCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _verifyKey() async {
+    if (_working) return;
+    setState(() {
+      _working = true;
+      _errorMsg = null;
+    });
+    final res = await widget.controller.verifyAdminMasterKey(
+      identifier: _idCtrl.text,
+      masterKey: _masterKeyCtrl.text,
+    );
+    if (!mounted) return;
+    setState(() {
+      _working = false;
+      if (res.ok) {
+        _keyVerified = true;
+      } else {
+        _errorMsg = res.message;
+      }
+    });
+  }
+
+  Future<void> _submitReset() async {
+    if (_working) return;
+    setState(() {
+      _working = true;
+      _errorMsg = null;
+    });
+    final res = await widget.controller.resetAdminCredentialsWithMasterKey(
+      identifier: _idCtrl.text,
+      masterKey: _masterKeyCtrl.text,
+      newPassword: _newPwdCtrl.text,
+      confirmPassword: _confirmPwdCtrl.text,
+      newPin: _newPinCtrl.text,
+      confirmPin: _confirmPinCtrl.text,
+    );
+    if (!mounted) return;
+    if (!res.ok) {
+      setState(() {
+        _working = false;
+        _errorMsg = res.message;
+      });
+      return;
+    }
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: Padding(
+          padding: const EdgeInsets.all(22),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const MeridianLogoMark(size: 38),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'ADMIN MASTER KEY RECOVERY',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.0,
+                              color: MeridianColors.brass,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _keyVerified
+                                ? 'Create New Password & PIN'
+                                : 'Forgot Password or PIN?',
+                            style: Theme.of(context).textTheme.headlineSmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed:
+                          _working ? null : () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  _keyVerified
+                      ? 'Master Key verified. Enter your new Password and PIN Lock. Your old Master Key will be deleted and a new Master Key will be issued.'
+                      : 'Only Admin profiles support Master Key recovery. If a Manager or Normal User forgot their password or PIN, ask your Admin to reset it in Employee Profiles.',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: MeridianColors.inkSecondary,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                if (!_keyVerified) ...[
+                  TextField(
+                    controller: _idCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Admin ID *',
+                      hintText: 'Username, Mail ID, or Mobile Number',
+                      prefixIcon: Icon(Icons.person_outline_rounded),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _masterKeyCtrl,
+                    onSubmitted: (_) => _verifyKey(),
+                    decoration: const InputDecoration(
+                      labelText: 'Enter Admin Master Key *',
+                      hintText: 'MCR-XXXX-XXXX-XXXX-XXXX',
+                      prefixIcon: Icon(Icons.vpn_key_rounded),
+                    ),
+                  ),
+                ] else ...[
+                  TextField(
+                    controller: _newPwdCtrl,
+                    obscureText: _obscurePwd,
+                    decoration: InputDecoration(
+                      labelText: 'New Password *',
+                      hintText: 'Enter valid password',
+                      prefixIcon: const Icon(Icons.password_rounded),
+                      suffixIcon: IconButton(
+                        onPressed: () =>
+                            setState(() => _obscurePwd = !_obscurePwd),
+                        icon: Icon(
+                          _obscurePwd
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _confirmPwdCtrl,
+                    obscureText: _obscurePwd,
+                    decoration: const InputDecoration(
+                      labelText: 'Confirm New Password *',
+                      hintText: 'Re-enter new password',
+                      prefixIcon: Icon(Icons.check_circle_outline_rounded),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _newPinCtrl,
+                    obscureText: _obscurePin,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(8),
+                    ],
+                    decoration: InputDecoration(
+                      labelText: 'New PIN Lock (4 to 8 digits) *',
+                      hintText: 'Enter valid strong PIN',
+                      prefixIcon: const Icon(Icons.pin_outlined),
+                      suffixIcon: IconButton(
+                        onPressed: () =>
+                            setState(() => _obscurePin = !_obscurePin),
+                        icon: Icon(
+                          _obscurePin
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _confirmPinCtrl,
+                    obscureText: _obscurePin,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(8),
+                    ],
+                    onSubmitted: (_) => _submitReset(),
+                    decoration: const InputDecoration(
+                      labelText: 'Confirm New PIN Lock *',
+                      hintText: 'Re-enter new PIN lock',
+                      prefixIcon: Icon(Icons.check_circle_outline_rounded),
+                    ),
+                  ),
+                ],
+                if (_errorMsg != null) ...[
+                  const SizedBox(height: 12),
+                  _ErrorBanner(message: _errorMsg!),
+                ],
+                const SizedBox(height: 18),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed:
+                          _working ? null : () => Navigator.of(context).pop(),
+                      child: const Text('Cancel'),
+                    ),
+                    ElevatedButton.icon(
+                      onPressed: _working
+                          ? null
+                          : (_keyVerified ? _submitReset : _verifyKey),
+                      icon: Icon(
+                        _keyVerified
+                            ? Icons.lock_reset_rounded
+                            : Icons.verified_user_rounded,
+                        size: 18,
+                      ),
+                      label: Text(
+                        _keyVerified
+                            ? 'Update & Generate New Key'
+                            : 'Verify Master Key',
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

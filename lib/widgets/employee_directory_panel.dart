@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/user_profile.dart';
 import '../state/app_controller.dart';
@@ -58,6 +59,29 @@ class EmployeeDirectoryPanel extends StatelessWidget {
     return res.ok;
   }
 
+  Future<void> _openResetEmployeeDialog(
+    BuildContext context,
+    UserProfile employee,
+  ) async {
+    final resultMsg = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _ResetEmployeeCredentialDialog(
+        controller: controller,
+        employee: employee,
+      ),
+    );
+
+    if (resultMsg != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(resultMsg),
+          backgroundColor: MeridianColors.navyDeep,
+        ),
+      );
+    }
+  }
+
   Future<void> _openEmployeeDetails(
     BuildContext context,
     UserProfile employee,
@@ -71,6 +95,9 @@ class EmployeeDirectoryPanel extends StatelessWidget {
       pageBuilder: (ctx, _, __) => _EmployeeDetailDialog(
         employee: employee,
         canDelete: controller.canManageUsers,
+        onResetCredentials: controller.canManageUsers
+            ? () => _openResetEmployeeDialog(ctx, employee)
+            : null,
         onDelete: () async {
           final deleted = await _confirmDeleteEmployee(ctx, employee);
           if (deleted && ctx.mounted) {
@@ -322,11 +349,13 @@ class _EmployeeSummaryTile extends StatelessWidget {
 class _EmployeeDetailDialog extends StatelessWidget {
   final UserProfile employee;
   final bool canDelete;
+  final Future<void> Function()? onResetCredentials;
   final Future<void> Function() onDelete;
 
   const _EmployeeDetailDialog({
     required this.employee,
     required this.canDelete,
+    this.onResetCredentials,
     required this.onDelete,
   });
 
@@ -440,25 +469,48 @@ class _EmployeeDetailDialog extends StatelessWidget {
                       top: BorderSide(color: MeridianColors.borderSubtle),
                     ),
                   ),
-                  child: Row(
-                    children: [
-                      if (canDelete)
-                        ElevatedButton.icon(
-                          onPressed: onDelete,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: MeridianColors.crimsonAlert,
-                            foregroundColor: Colors.white,
-                          ),
-                          icon: const Icon(Icons.delete_outline_rounded,
-                              size: 18),
-                          label: const Text('Delete'),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (onResetCredentials != null)
+                              OutlinedButton.icon(
+                                onPressed: onResetCredentials,
+                                icon: const Icon(
+                                  Icons.lock_reset_rounded,
+                                  size: 18,
+                                ),
+                                label: const Text('Reset PIN / Password'),
+                              ),
+                            if (canDelete)
+                              ElevatedButton.icon(
+                                onPressed: onDelete,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: MeridianColors.crimsonAlert,
+                                  foregroundColor: Colors.white,
+                                ),
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 18,
+                                ),
+                                label: const Text('Delete'),
+                              ),
+                          ],
                         ),
-                      const Spacer(),
-                      OutlinedButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: const Text('Close'),
-                      ),
-                    ],
+                        OutlinedButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          child: const Text('Close'),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -466,6 +518,166 @@ class _EmployeeDetailDialog extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ResetEmployeeCredentialDialog extends StatefulWidget {
+  final AppController controller;
+  final UserProfile employee;
+
+  const _ResetEmployeeCredentialDialog({
+    required this.controller,
+    required this.employee,
+  });
+
+  @override
+  State<_ResetEmployeeCredentialDialog> createState() =>
+      _ResetEmployeeCredentialDialogState();
+}
+
+class _ResetEmployeeCredentialDialogState
+    extends State<_ResetEmployeeCredentialDialog> {
+  final _secretCtrl = TextEditingController();
+  bool _resetPinMode = true;
+  bool _obscure = true;
+  bool _saving = false;
+  String? _errorMsg;
+
+  @override
+  void dispose() {
+    _secretCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _errorMsg = null;
+    });
+    final res = _resetPinMode
+        ? await widget.controller.resetUserPin(
+            userId: widget.employee.id,
+            newPin: _secretCtrl.text,
+          )
+        : await widget.controller.resetUserPassword(
+            userId: widget.employee.id,
+            newPassword: _secretCtrl.text,
+          );
+    if (!mounted) return;
+    if (!res.ok) {
+      setState(() {
+        _saving = false;
+        _errorMsg = res.message;
+      });
+      return;
+    }
+    Navigator.of(context).pop(res.message);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Reset Credentials · ${widget.employee.name}'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Set a temporary PIN or Password so this employee can sign in and immediately create their own private credential.',
+              style: TextStyle(
+                fontSize: 12.5,
+                color: MeridianColors.inkSecondary,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ChoiceChip(
+                  selected: _resetPinMode,
+                  label: const Text('Reset PIN'),
+                  onSelected: (_) => setState(() {
+                    _resetPinMode = true;
+                    _secretCtrl.clear();
+                    _errorMsg = null;
+                  }),
+                ),
+                ChoiceChip(
+                  selected: !_resetPinMode,
+                  label: const Text('Reset Password'),
+                  onSelected: (_) => setState(() {
+                    _resetPinMode = false;
+                    _secretCtrl.clear();
+                    _errorMsg = null;
+                  }),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _secretCtrl,
+              obscureText: _obscure,
+              keyboardType:
+                  _resetPinMode ? TextInputType.number : TextInputType.text,
+              inputFormatters: _resetPinMode
+                  ? [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(8),
+                    ]
+                  : null,
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                labelText: _resetPinMode
+                    ? 'Temporary Strong PIN (4 to 8 digits) *'
+                    : 'Temporary Strong Password *',
+                hintText: _resetPinMode
+                    ? 'Enter valid strong PIN'
+                    : 'Enter valid password',
+                prefixIcon: Icon(
+                  _resetPinMode ? Icons.pin_outlined : Icons.password_rounded,
+                ),
+                suffixIcon: IconButton(
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                  icon: Icon(
+                    _obscure
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                ),
+              ),
+            ),
+            if (_errorMsg != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _errorMsg!,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: MeridianColors.crimsonAlert,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton.icon(
+          onPressed: _saving ? null : _submit,
+          icon: const Icon(Icons.lock_reset_rounded, size: 18),
+          label: Text(
+            _resetPinMode ? 'Save Temporary PIN' : 'Save Temporary Password',
+          ),
+        ),
+      ],
     );
   }
 }

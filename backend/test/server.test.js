@@ -260,7 +260,7 @@ test('root serves bundled Flutter Web UI when backend/public/index.html is prese
   }
 });
 
-test('privacy-policy endpoint serves official legal & PBKDF2 privacy HTML', async () => {
+test('privacy-policy and terms endpoints serve compliant policy HTML without leaking internals', async () => {
   const { baseUrl, cleanup } = await startTestServer();
   try {
     const res = await fetch(`${baseUrl}/privacy-policy`);
@@ -268,8 +268,76 @@ test('privacy-policy endpoint serves official legal & PBKDF2 privacy HTML', asyn
     assert.match(res.headers.get('content-type') ?? '', /text\/html/i);
     const html = await res.text();
     assert.ok(html.includes('Meridian Constructions'));
-    assert.ok(html.includes('PBKDF2-HMAC-SHA256'));
+    assert.ok(html.includes('Terms &amp; Conditions'));
     assert.ok(html.includes('Digital Personal Data Protection Act'));
+    assert.equal(html.includes('PBKDF2'), false);
+    assert.equal(html.includes('Turso'), false);
+
+    const termsRes = await fetch(`${baseUrl}/terms`);
+    assert.equal(termsRes.status, 200);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('workspace/terminate verifies Admin password and erases all workspace records', async () => {
+  const apiKey = 'terminate-secret-789';
+  const { baseUrl, cleanup } = await startTestServer(apiKey);
+  try {
+    const headers = {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+    };
+    const pwdSalt = 'admin-salt';
+    const pwdHash = hashPasscodePbkdf2('Admin@999', pwdSalt);
+    await fetch(`${baseUrl}/api/profiles/sync`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        workspaceId: 'meridian-constructions',
+        profiles: [
+          {
+            id: 'profile_admin',
+            name: 'Admin',
+            username: 'admin',
+            contact: 'admin@meridian.in',
+            role: 'admin',
+            isActive: true,
+            passwordSalt: pwdSalt,
+            passwordHash: pwdHash,
+            pinSalt: 'pin-salt',
+            pinHash: hashPasscodePbkdf2('4829', 'pin-salt'),
+          },
+        ],
+      }),
+    });
+
+    const badRes = await fetch(`${baseUrl}/api/workspace/terminate`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        workspaceId: 'meridian-constructions',
+        adminPassword: 'WrongPassword@1',
+      }),
+    });
+    assert.equal(badRes.status, 403);
+
+    const okRes = await fetch(`${baseUrl}/api/workspace/terminate`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        workspaceId: 'meridian-constructions',
+        adminPassword: 'Admin@999',
+      }),
+    });
+    assert.equal(okRes.status, 200);
+
+    const profilesAfter = await fetch(
+      `${baseUrl}/api/profiles?workspaceId=meridian-constructions`,
+      { headers },
+    );
+    const profilesJson = await profilesAfter.json();
+    assert.equal(profilesJson.profiles.length, 0);
   } finally {
     await cleanup();
   }

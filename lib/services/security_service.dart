@@ -31,6 +31,17 @@ class SecurityService {
     return base64UrlEncode(bytes);
   }
 
+  /// Generates a high-entropy 16-character Admin Master Recovery Key formatted
+  /// as `MCR-XXXX-XXXX-XXXX-XXXX` using unambiguous uppercase characters.
+  static String generateMasterKey() {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    String group() => List<String>.generate(
+          4,
+          (_) => alphabet[_secureRandom.nextInt(alphabet.length)],
+        ).join();
+    return 'MCR-${group()}-${group()}-${group()}-${group()}';
+  }
+
   /// Key-stretched PBKDF2-HMAC-SHA256 digest (`pbkdf2_sha256$<iter>$<hex>`)
   /// compatible byte-for-byte with Node.js `crypto.pbkdf2Sync(..., 'sha256')`.
   static String hashPasscode(

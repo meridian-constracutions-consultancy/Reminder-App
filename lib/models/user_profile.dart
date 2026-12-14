@@ -53,7 +53,12 @@ class UserProfile {
   final bool isPrimaryAdmin;
   final bool isActive;
   final bool mustResetCredentials;
+  final bool mustResetPassword;
+  final bool mustResetPin;
+  final String masterKeySalt;
+  final String masterKeyHash;
   final DateTime createdAt;
+  final DateTime updatedAt;
 
   const UserProfile({
     required this.id,
@@ -69,8 +74,16 @@ class UserProfile {
     this.isPrimaryAdmin = false,
     this.isActive = true,
     this.mustResetCredentials = false,
+    this.mustResetPassword = false,
+    this.mustResetPin = false,
+    this.masterKeySalt = '',
+    this.masterKeyHash = '',
     required this.createdAt,
-  });
+    DateTime? updatedAt,
+  }) : updatedAt = updatedAt ?? createdAt;
+
+  bool get requiresCredentialReset =>
+      mustResetCredentials || mustResetPassword || mustResetPin;
 
   String get displayEmail {
     if (contact.contains('@')) return contact;
@@ -104,6 +117,17 @@ class UserProfile {
   bool verifyPin(String pin) =>
       SecurityService.verifyPasscode(pin, pinSalt, pinHash);
 
+  bool verifyMasterKey(String rawKey) {
+    if (role != UserRole.admin || masterKeyHash.isEmpty || masterKeySalt.isEmpty) {
+      return false;
+    }
+    return SecurityService.verifyPasscode(
+      rawKey.trim().toUpperCase(),
+      masterKeySalt,
+      masterKeyHash,
+    );
+  }
+
   UserProfile copyWith({
     String? name,
     String? username,
@@ -116,6 +140,11 @@ class UserProfile {
     String? pinHash,
     bool? isActive,
     bool? mustResetCredentials,
+    bool? mustResetPassword,
+    bool? mustResetPin,
+    String? masterKeySalt,
+    String? masterKeyHash,
+    DateTime? updatedAt,
   }) {
     return UserProfile(
       id: id,
@@ -131,7 +160,12 @@ class UserProfile {
       isPrimaryAdmin: isPrimaryAdmin,
       isActive: isActive ?? this.isActive,
       mustResetCredentials: mustResetCredentials ?? this.mustResetCredentials,
+      mustResetPassword: mustResetPassword ?? this.mustResetPassword,
+      mustResetPin: mustResetPin ?? this.mustResetPin,
+      masterKeySalt: masterKeySalt ?? this.masterKeySalt,
+      masterKeyHash: masterKeyHash ?? this.masterKeyHash,
       createdAt: createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
@@ -149,10 +183,17 @@ class UserProfile {
         'isPrimaryAdmin': isPrimaryAdmin,
         'isActive': isActive,
         'mustResetCredentials': mustResetCredentials,
+        'mustResetPassword': mustResetPassword,
+        'mustResetPin': mustResetPin,
+        'masterKeySalt': masterKeySalt,
+        'masterKeyHash': masterKeyHash,
         'createdAt': createdAt.toIso8601String(),
+        'updatedAt': updatedAt.toIso8601String(),
       };
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
+    final created = DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+        DateTime.now();
     return UserProfile(
       id: json['id'] as String? ?? '',
       name: json['name'] as String? ?? 'User',
@@ -167,8 +208,12 @@ class UserProfile {
       isPrimaryAdmin: json['isPrimaryAdmin'] as bool? ?? false,
       isActive: json['isActive'] as bool? ?? true,
       mustResetCredentials: json['mustResetCredentials'] as bool? ?? false,
-      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
-          DateTime.now(),
+      mustResetPassword: json['mustResetPassword'] as bool? ?? false,
+      mustResetPin: json['mustResetPin'] as bool? ?? false,
+      masterKeySalt: json['masterKeySalt'] as String? ?? '',
+      masterKeyHash: json['masterKeyHash'] as String? ?? '',
+      createdAt: created,
+      updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ?? created,
     );
   }
 
@@ -183,11 +228,24 @@ class UserProfile {
     required String rawPin,
     bool isPrimaryAdmin = false,
     bool mustResetCredentials = false,
+    bool mustResetPassword = false,
+    bool mustResetPin = false,
+    String rawMasterKey = '',
   }) {
     final pwdSalt = SecurityService.generateSalt();
     final pwdHash = SecurityService.hashPasscode(rawPassword, pwdSalt);
     final pinSalt = SecurityService.generateSalt();
     final pinHash = SecurityService.hashPasscode(rawPin, pinSalt);
+    final cleanMaster = rawMasterKey.trim().toUpperCase();
+    final mkSalt =
+        (role == UserRole.admin && cleanMaster.isNotEmpty)
+            ? SecurityService.generateSalt()
+            : '';
+    final mkHash =
+        (role == UserRole.admin && cleanMaster.isNotEmpty)
+            ? SecurityService.hashPasscode(cleanMaster, mkSalt)
+            : '';
+    final now = DateTime.now();
     return UserProfile(
       id: id,
       name: SecurityService.sanitizeText(name),
@@ -201,7 +259,12 @@ class UserProfile {
       pinHash: pinHash,
       isPrimaryAdmin: isPrimaryAdmin,
       mustResetCredentials: mustResetCredentials,
-      createdAt: DateTime.now(),
+      mustResetPassword: mustResetPassword,
+      mustResetPin: mustResetPin,
+      masterKeySalt: mkSalt,
+      masterKeyHash: mkHash,
+      createdAt: now,
+      updatedAt: now,
     );
   }
 }

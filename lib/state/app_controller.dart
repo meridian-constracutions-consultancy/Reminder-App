@@ -101,6 +101,8 @@ class AppController extends ChangeNotifier {
   StreamSubscription<String>? _tapSub;
 
   TriggeredAlertEvent? _pendingPopupAlert;
+  String? _pendingAdminMasterKey;
+  String? _authNotice;
 
   AppController({
     LocalStorageService? storage,
@@ -125,7 +127,21 @@ class AppController extends ChangeNotifier {
   String get searchQuery => _searchQuery;
   String? get selectedTenderId => _selectedTenderId;
   TriggeredAlertEvent? get pendingPopupAlert => _pendingPopupAlert;
+  String? get pendingAdminMasterKey => _pendingAdminMasterKey;
+  String? get authNotice => _authNotice;
   DesktopTrayService get trayService => _tray;
+
+  void clearPendingAdminMasterKey() {
+    if (_pendingAdminMasterKey == null) return;
+    _pendingAdminMasterKey = null;
+    notifyListeners();
+  }
+
+  void clearAuthNotice() {
+    if (_authNotice == null) return;
+    _authNotice = null;
+    notifyListeners();
+  }
 
   // Security & Profile Getters
   List<UserProfile> get userProfiles => List.unmodifiable(_userProfiles);
@@ -438,6 +454,7 @@ class AppController extends ChangeNotifier {
       return (ok: false, message: pinCheck.reason);
     }
 
+    final masterKey = SecurityService.generateMasterKey();
     final admin = UserProfile.createSecureProfile(
       id: 'profile_admin',
       name: cleanName,
@@ -447,18 +464,21 @@ class AppController extends ChangeNotifier {
       rawPassword: password,
       rawPin: pin.trim(),
       isPrimaryAdmin: true,
+      rawMasterKey: masterKey,
     );
 
     _userProfiles = [admin];
     _currentUser = admin;
     _lastUserId = admin.id;
+    _authNotice = null;
+    _pendingAdminMasterKey = masterKey;
     await _storage.saveUserProfiles(_userProfiles);
     await _storage.saveLastUserId(admin.id);
     await _persistSessionActivity(force: true);
     await _recordSecurityEvent(
       eventType: 'ADMIN_CREATED',
       actor: admin.name,
-      detail: 'Primary Admin profile registered with PBKDF2-HMAC-SHA256.',
+      detail: 'Primary Admin profile registered with encrypted credentials & private recovery key.',
     );
     _resetIdleLockTimer();
     notifyListeners();
@@ -582,6 +602,7 @@ class AppController extends ChangeNotifier {
       lockoutCount: 0,
       lockoutUntil: null,
     );
+    _authNotice = null;
     _currentUser = activeProfile;
     _lastUserId = activeProfile.id;
     await _storage.saveLastUserId(activeProfile.id);
@@ -728,7 +749,12 @@ class AppController extends ChangeNotifier {
 
     final newSalt = SecurityService.generateSalt();
     final newHash = SecurityService.hashPasscode(newPin.trim(), newSalt);
-    final updated = user.copyWith(pinSalt: newSalt, pinHash: newHash);
+    final updated = user.copyWith(
+      pinSalt: newSalt,
+      pinHash: newHash,
+      mustResetPin: false,
+      updatedAt: DateTime.now(),
+    );
 
     final idx = _userProfiles.indexWhere((u) => u.id == user.id);
     if (idx >= 0) {
@@ -738,10 +764,12 @@ class AppController extends ChangeNotifier {
       await _recordSecurityEvent(
         eventType: 'PIN_UPDATED',
         actor: updated.name,
-        detail: 'Updated PIN lock with fresh salt and PBKDF2-HMAC-SHA256 hash.',
+        detail: 'Updated PIN lock securely.',
       );
       notifyListeners();
-      if (_syncConfig.isConfigured && _syncConfig.autoSync) {
+      if (_enablePlatformServices &&
+          _syncConfig.isConfigured &&
+          _syncConfig.autoSync) {
         unawaited(syncNow());
       }
     }
@@ -764,7 +792,12 @@ class AppController extends ChangeNotifier {
 
     final newSalt = SecurityService.generateSalt();
     final newHash = SecurityService.hashPasscode(newPassword, newSalt);
-    final updated = user.copyWith(passwordSalt: newSalt, passwordHash: newHash);
+    final updated = user.copyWith(
+      passwordSalt: newSalt,
+      passwordHash: newHash,
+      mustResetPassword: false,
+      updatedAt: DateTime.now(),
+    );
 
     final idx = _userProfiles.indexWhere((u) => u.id == user.id);
     if (idx >= 0) {
@@ -774,47 +807,207 @@ class AppController extends ChangeNotifier {
       await _recordSecurityEvent(
         eventType: 'PASSWORD_UPDATED',
         actor: updated.name,
-        detail: 'Updated password with fresh salt and PBKDF2-HMAC-SHA256 hash.',
+        detail: 'Updated password securely.',
       );
       notifyListeners();
-      if (_syncConfig.isConfigured && _syncConfig.autoSync) {
+      if (_enablePlatformServices &&
+          _syncConfig.isConfigured &&
+          _syncConfig.autoSync) {
         unawaited(syncNow());
       }
     }
     return (ok: true, message: 'Password updated securely.');
   }
 
-  /// Mandatory first-time login update for Manager / Normal User created by Admin.
-  Future<({bool ok, String message})> completeFirstTimeCredentialSetup({
+  /// Verifies the Admin ID + private Master Key before allowing recovery reset.
+  Future<({bool ok, String message})> verifyAdminMasterKey({
+    required String identifier,
+    required String masterKey,
+  }) async {
+    final cleanId = SecurityService.sanitizeText(identifier).trim();
+    if (cleanId.isEmpty) {
+      return (ok: false, message: 'Enter Admin Username, Mail ID, or Mobile Number.');
+    }
+    if (masterKey.trim().isEmpty) {
+      return (ok: false, message: 'Enter your private Admin Master Key.');
+    }
+    final idx = _userProfiles.indexWhere(
+      (u) => u.isActive && u.role == UserRole.admin && u.matchesIdentifier(cleanId),
+    );
+    if (idx < 0) {
+      return (ok: false, message: 'No Admin account matches that ID.');
+    }
+    final admin = _userProfiles[idx];
+    if (!admin.verifyMasterKey(masterKey)) {
+      await _recordSecurityEvent(
+        eventType: 'MASTER_KEY_FAILED',
+        actor: admin.name,
+        detail: 'Invalid Admin Master Key recovery attempt.',
+      );
+      return (ok: false, message: 'Invalid Admin Master Key.');
+    }
+    return (ok: true, message: 'Master Key verified. Create your new Password and PIN.');
+  }
+
+  /// Recovers Admin Password & PIN with current Master Key, invalidates the old
+  /// Master Key immediately, and issues a brand-new encrypted Master Key.
+  Future<({bool ok, String message, String? newMasterKey})>
+      resetAdminCredentialsWithMasterKey({
+    required String identifier,
+    required String masterKey,
     required String newPassword,
     required String confirmPassword,
     required String newPin,
+    required String confirmPin,
   }) async {
-    final user = _currentUser;
-    if (user == null) return (ok: false, message: 'Not signed in.');
+    final check = await verifyAdminMasterKey(
+      identifier: identifier,
+      masterKey: masterKey,
+    );
+    if (!check.ok) {
+      return (ok: false, message: check.message, newMasterKey: null);
+    }
+
     final pwdCheck = SecurityService.validateStrongPassword(newPassword);
     if (!pwdCheck.valid) {
-      return (ok: false, message: pwdCheck.reason);
+      return (ok: false, message: pwdCheck.reason, newMasterKey: null);
     }
     if (newPassword != confirmPassword) {
-      return (ok: false, message: 'Password and Confirm Password do not match.');
+      return (
+        ok: false,
+        message: 'New Password and Confirm Password do not match.',
+        newMasterKey: null,
+      );
     }
     final pinCheck = SecurityService.validateStrongPin(newPin);
     if (!pinCheck.valid) {
-      return (ok: false, message: pinCheck.reason);
+      return (ok: false, message: pinCheck.reason, newMasterKey: null);
+    }
+    if (newPin.trim() != confirmPin.trim()) {
+      return (
+        ok: false,
+        message: 'New PIN and Confirm PIN do not match.',
+        newMasterKey: null,
+      );
     }
 
+    final idx = _userProfiles.indexWhere(
+      (u) => u.isActive && u.role == UserRole.admin && u.matchesIdentifier(identifier),
+    );
+    if (idx < 0) {
+      return (ok: false, message: 'Admin profile not found.', newMasterKey: null);
+    }
+
+    final admin = _userProfiles[idx];
     final pwdSalt = SecurityService.generateSalt();
     final pwdHash = SecurityService.hashPasscode(newPassword, pwdSalt);
     final pinSalt = SecurityService.generateSalt();
     final pinHash = SecurityService.hashPasscode(newPin.trim(), pinSalt);
+    final rotatedKey = SecurityService.generateMasterKey();
+    final mkSalt = SecurityService.generateSalt();
+    final mkHash = SecurityService.hashPasscode(rotatedKey, mkSalt);
 
-    final updated = user.copyWith(
+    final updated = admin.copyWith(
       passwordSalt: pwdSalt,
       passwordHash: pwdHash,
       pinSalt: pinSalt,
       pinHash: pinHash,
+      masterKeySalt: mkSalt,
+      masterKeyHash: mkHash,
+      updatedAt: DateTime.now(),
+    );
+
+    _userProfiles[idx] = updated;
+    _currentUser = updated;
+    _lastUserId = updated.id;
+    _failedLoginAttempts = 0;
+    _lockoutCount = 0;
+    _lockoutUntil = null;
+    _authNotice = null;
+    _pendingAdminMasterKey = rotatedKey;
+
+    await _storage.saveLoginRateLimit(
+      failedAttempts: 0,
+      lockoutCount: 0,
+      lockoutUntil: null,
+    );
+    await _storage.saveUserProfiles(_userProfiles);
+    await _storage.saveLastUserId(updated.id);
+    await _persistSessionActivity(force: true);
+    await _recordSecurityEvent(
+      eventType: 'ADMIN_RECOVERY',
+      actor: updated.name,
+      detail: 'Admin credentials reset via Master Key and new recovery key issued.',
+    );
+    _resetIdleLockTimer();
+    notifyListeners();
+    if (_enablePlatformServices &&
+        _syncConfig.isConfigured &&
+        _syncConfig.autoSync) {
+      unawaited(syncNow());
+    }
+    return (
+      ok: true,
+      message: 'Password, PIN & Master Key updated! Save your new Master Key.',
+      newMasterKey: rotatedKey,
+    );
+  }
+
+  /// Mandatory first-time or Admin-triggered credential reset for Manager / Normal User.
+  /// Shows only Password fields when Admin reset Password, only PIN fields when
+  /// Admin reset PIN, or both on first-time employee onboarding.
+  Future<({bool ok, String message})> completeFirstTimeCredentialSetup({
+    String newPassword = '',
+    String confirmPassword = '',
+    String newPin = '',
+    String? confirmPin,
+  }) async {
+    final user = _currentUser;
+    if (user == null) return (ok: false, message: 'Not signed in.');
+
+    final needsPwd = user.mustResetPassword ||
+        (!user.mustResetPin && user.mustResetCredentials);
+    final needsPin = user.mustResetPin ||
+        (!user.mustResetPassword && user.mustResetCredentials);
+
+    var updatedPwdSalt = user.passwordSalt;
+    var updatedPwdHash = user.passwordHash;
+    var updatedPinSalt = user.pinSalt;
+    var updatedPinHash = user.pinHash;
+
+    if (needsPwd) {
+      final pwdCheck = SecurityService.validateStrongPassword(newPassword);
+      if (!pwdCheck.valid) {
+        return (ok: false, message: pwdCheck.reason);
+      }
+      if (newPassword != confirmPassword) {
+        return (ok: false, message: 'Password and Confirm Password do not match.');
+      }
+      updatedPwdSalt = SecurityService.generateSalt();
+      updatedPwdHash = SecurityService.hashPasscode(newPassword, updatedPwdSalt);
+    }
+
+    if (needsPin) {
+      final pinCheck = SecurityService.validateStrongPin(newPin);
+      if (!pinCheck.valid) {
+        return (ok: false, message: pinCheck.reason);
+      }
+      if (confirmPin != null && newPin.trim() != confirmPin.trim()) {
+        return (ok: false, message: 'PIN and Confirm PIN do not match.');
+      }
+      updatedPinSalt = SecurityService.generateSalt();
+      updatedPinHash = SecurityService.hashPasscode(newPin.trim(), updatedPinSalt);
+    }
+
+    final updated = user.copyWith(
+      passwordSalt: updatedPwdSalt,
+      passwordHash: updatedPwdHash,
+      pinSalt: updatedPinSalt,
+      pinHash: updatedPinHash,
       mustResetCredentials: false,
+      mustResetPassword: false,
+      mustResetPin: false,
+      updatedAt: DateTime.now(),
     );
 
     final idx = _userProfiles.indexWhere((u) => u.id == user.id);
@@ -823,10 +1016,15 @@ class AppController extends ChangeNotifier {
       _currentUser = updated;
       await _storage.saveUserProfiles(_userProfiles);
       notifyListeners();
+      if (_enablePlatformServices &&
+          _syncConfig.isConfigured &&
+          _syncConfig.autoSync) {
+        unawaited(syncNow());
+      }
     }
     return (
       ok: true,
-      message: 'New Password & PIN Lock saved! Welcome, ${updated.name}.',
+      message: 'New private credentials saved! Welcome, ${updated.name}.',
     );
   }
 
@@ -906,13 +1104,15 @@ class AppController extends ChangeNotifier {
       rawPin: pin.trim(),
       isPrimaryAdmin: false,
       mustResetCredentials: true,
+      mustResetPassword: true,
+      mustResetPin: true,
     );
     _userProfiles = [..._userProfiles, created];
     await _storage.saveUserProfiles(_userProfiles);
     await _recordSecurityEvent(
       eventType: 'EMPLOYEE_CREATED',
       actor: _currentUser?.name ?? 'Admin',
-      detail: 'Created ${created.name} (${role.label}) with salted PBKDF2 hash.',
+      detail: 'Created ${created.name} (${role.label}).',
     );
     notifyListeners();
     if (_enablePlatformServices &&
@@ -985,13 +1185,145 @@ class AppController extends ChangeNotifier {
     _userProfiles[idx] = _userProfiles[idx].copyWith(
       pinSalt: newSalt,
       pinHash: newHash,
+      mustResetPin: true,
+      mustResetCredentials: true,
+      updatedAt: DateTime.now(),
+    );
+    final targetName = _userProfiles[idx].name;
+    await _storage.saveUserProfiles(_userProfiles);
+    await _recordSecurityEvent(
+      eventType: 'EMPLOYEE_PIN_RESET',
+      actor: _currentUser?.name ?? 'Admin',
+      detail: 'Admin issued temporary PIN reset for $targetName.',
     );
     if (_currentUser?.id == userId) {
-      _currentUser = _userProfiles[idx];
+      _authNotice =
+          'Your PIN was updated by Admin. Sign in with your new PIN to set a private PIN.';
+      lockSession();
+    } else {
+      notifyListeners();
     }
+    if (_enablePlatformServices &&
+        _syncConfig.isConfigured &&
+        _syncConfig.autoSync) {
+      unawaited(syncNow());
+    }
+    return (
+      ok: true,
+      message:
+          'Temporary PIN set for $targetName. They will set a private PIN on next sign-in.',
+    );
+  }
+
+  Future<({bool ok, String message})> resetUserPassword({
+    required String userId,
+    required String newPassword,
+  }) async {
+    if (!canManageUsers) {
+      return (ok: false, message: 'Permission denied: Admin required.');
+    }
+    final pwdCheck = SecurityService.validateStrongPassword(newPassword);
+    if (!pwdCheck.valid) {
+      return (ok: false, message: pwdCheck.reason);
+    }
+    final idx = _userProfiles.indexWhere((u) => u.id == userId);
+    if (idx < 0) return (ok: false, message: 'User not found.');
+    final newSalt = SecurityService.generateSalt();
+    final newHash = SecurityService.hashPasscode(newPassword, newSalt);
+    _userProfiles[idx] = _userProfiles[idx].copyWith(
+      passwordSalt: newSalt,
+      passwordHash: newHash,
+      mustResetPassword: true,
+      mustResetCredentials: true,
+      updatedAt: DateTime.now(),
+    );
+    final targetName = _userProfiles[idx].name;
     await _storage.saveUserProfiles(_userProfiles);
+    await _recordSecurityEvent(
+      eventType: 'EMPLOYEE_PWD_RESET',
+      actor: _currentUser?.name ?? 'Admin',
+      detail: 'Admin issued temporary Password reset for $targetName.',
+    );
+    if (_currentUser?.id == userId) {
+      _authNotice =
+          'Your password was updated by Admin. Sign in with your new password to set a private password.';
+      lockSession();
+    } else {
+      notifyListeners();
+    }
+    if (_enablePlatformServices &&
+        _syncConfig.isConfigured &&
+        _syncConfig.autoSync) {
+      unawaited(syncNow());
+    }
+    return (
+      ok: true,
+      message:
+          'Temporary Password set for $targetName. They will set a private Password on next sign-in.',
+    );
+  }
+
+  /// Admin-only complete workspace wipe (password-only verification, never PIN).
+  Future<({bool ok, String message})> terminateCompleteDatabase({
+    required String adminPassword,
+  }) async {
+    final user = _currentUser;
+    if (user == null || currentRole != UserRole.admin) {
+      return (ok: false, message: 'Permission denied: Admin login required.');
+    }
+    if (adminPassword.isEmpty || !user.verifyPassword(adminPassword)) {
+      await _recordSecurityEvent(
+        eventType: 'TERMINATE_DENIED',
+        actor: user.name,
+        detail: 'Invalid Admin password during complete database termination.',
+      );
+      return (
+        ok: false,
+        message: 'Incorrect Admin password. Database termination cancelled.',
+      );
+    }
+
+    if (_syncConfig.isConfigured) {
+      final remote = await _cloudSync.terminateWorkspace(
+        config: _syncConfig,
+        adminPassword: adminPassword,
+      );
+      if (!remote.ok &&
+          (remote.message.toLowerCase().contains('invalid') ||
+              remote.message.toLowerCase().contains('denied'))) {
+        return (ok: false, message: remote.message);
+      }
+    }
+
+    _idleLockTimer?.cancel();
+    _idleLockTimer = null;
+    _allItems = [];
+    _firedRuleKeys = {};
+    _userProfiles = [];
+    _deletedProfileIds.clear();
+    _currentUser = null;
+    _lastUserId = null;
+    _pendingPopupAlert = null;
+    _pendingAdminMasterKey = null;
+    _authNotice = null;
+    _selectedTenderId = null;
+    _searchQuery = '';
+    _categoryFilter = null;
+    _listFilter = TenderListFilter.all;
+    _failedLoginAttempts = 0;
+    _lockoutCount = 0;
+    _lockoutUntil = null;
+    _securityAuditLogs = [];
+
+    if (_enablePlatformServices) {
+      await _notifications.syncScheduledNotifications(const []);
+    }
+    await _storage.clearAllAppData();
     notifyListeners();
-    return (ok: true, message: 'PIN lock reset for ${_userProfiles[idx].name}.');
+    return (
+      ok: true,
+      message: 'Complete database terminated. Ready to create a new Admin account.',
+    );
   }
 
   Future<({bool ok, String message})> deleteCustomUser(String userId) async {
@@ -1289,10 +1621,28 @@ class AppController extends ChangeNotifier {
         _userProfiles = profileSync.profiles;
         await _storage.saveUserProfiles(_userProfiles);
         if (_currentUser != null) {
+          UserProfile? matched;
           for (final u in _userProfiles) {
             if (u.id == _currentUser!.id) {
-              _currentUser = u;
+              matched = u;
               break;
+            }
+          }
+          if (matched == null || !matched.isActive) {
+            _authNotice = 'Your profile was removed or deactivated by Admin.';
+            lockSession();
+          } else {
+            final secretsChanged =
+                matched.passwordHash != _currentUser!.passwordHash ||
+                    matched.pinHash != _currentUser!.pinHash ||
+                    (!_currentUser!.mustResetPassword &&
+                        matched.mustResetPassword) ||
+                    (!_currentUser!.mustResetPin && matched.mustResetPin);
+            _currentUser = matched;
+            if (secretsChanged) {
+              _authNotice =
+                  'Your password or PIN was changed by Admin. Please sign in with your new credentials.';
+              lockSession();
             }
           }
         }
@@ -1301,7 +1651,7 @@ class AppController extends ChangeNotifier {
         finalResult = CloudSyncResult(
           success: true,
           message:
-              'Synced $activeRemindersCount active reminder(s) & ${_userProfiles.length} profile(s) with Turso.',
+              'Synced $activeRemindersCount active reminder(s) & ${_userProfiles.length} profile(s).',
           mergedItems: _allItems,
           pushedCount: result.pushedCount,
           pulledCount: result.pulledCount,

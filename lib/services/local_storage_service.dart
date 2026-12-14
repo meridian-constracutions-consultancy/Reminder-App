@@ -276,6 +276,19 @@ class LocalStorageService {
     throw const FormatException('Unrecognized Meridian backup format.');
   }
 
+  Future<void> clearAllAppData() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_tendersKey);
+    await prefs.remove(_firedKeysKey);
+    await prefs.remove(_usersKey);
+    await prefs.remove(_activeUserIdKey);
+    await prefs.remove(_activeSessionUserIdKey);
+    await prefs.remove(_lastActivityAtKey);
+    await prefs.remove(_rateLimitKey);
+    await prefs.remove(_securityLogsKey);
+    await _writeMirrorFile('[]');
+  }
+
   Future<String?> _writeMirrorFile(String encodedJson) async {
     if (kIsWeb || !enableMirrorFile) return null;
     return writeMirrorBackupFile(encodedJson);

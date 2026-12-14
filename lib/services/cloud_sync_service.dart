@@ -631,4 +631,55 @@ class CloudSyncService {
       );
     }
   }
+
+  /// Admin-only remote workspace termination (erases reminders, profiles & logs).
+  Future<({bool ok, String message})> terminateWorkspace({
+    required SyncConfig config,
+    required String adminPassword,
+  }) async {
+    if (!config.isConfigured) {
+      return (ok: true, message: 'Local database terminated.');
+    }
+    final normalized = normalizeEndpointUrl(config.backendUrl);
+    final endpointCheck = _validateEndpoint(normalized);
+    if (!endpointCheck.isSafe) {
+      return (ok: false, message: 'Endpoint blocked: ${endpointCheck.reason}');
+    }
+
+    if (isDirectTursoEndpoint(normalized)) {
+      try {
+        final ws = config.workspaceId.trim();
+        await _executeTursoPipeline(config, [
+          (sql: 'DELETE FROM meridian_reminders WHERE workspace_id = ?', args: [ws]),
+          (sql: 'DELETE FROM meridian_profiles WHERE workspace_id = ?', args: [ws]),
+        ]);
+        return (ok: true, message: 'Workspace database terminated cleanly.');
+      } catch (e) {
+        return (ok: false, message: 'Cloud termination failed: $e');
+      }
+    }
+
+    try {
+      final res = await _client
+          .post(
+            Uri.parse('$normalized/api/workspace/terminate'),
+            headers: _headers(config),
+            body: jsonEncode({
+              'workspaceId': config.workspaceId.trim(),
+              'adminPassword': adminPassword,
+            }),
+          )
+          .timeout(const Duration(seconds: 45));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return (ok: true, message: 'All workspace data terminated cleanly.');
+      }
+      final decoded = jsonDecode(res.body);
+      final msg = decoded is Map<String, dynamic>
+          ? (decoded['error']?.toString() ?? 'Database termination failed.')
+          : 'Database termination failed (${res.statusCode}).';
+      return (ok: false, message: msg);
+    } catch (e) {
+      return (ok: false, message: 'Cloud termination error: $e');
+    }
+  }
 }

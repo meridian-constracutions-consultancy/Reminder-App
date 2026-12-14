@@ -59,6 +59,8 @@ function sanitizeStoredProfilePayload(rawProfile) {
   delete sanitized.rawPassword;
   delete sanitized.pin;
   delete sanitized.rawPin;
+  delete sanitized.masterKey;
+  delete sanitized.rawMasterKey;
 
   if (!sanitized.passwordHash && rawProfile.rawPassword) {
     const salt = crypto.randomBytes(16).toString('base64url');
@@ -605,11 +607,19 @@ export function createApp({
         const id = String(rawProfile.id).trim();
         if (!id) continue;
 
-        const existingTombstone = await db.execute({
-          sql: 'SELECT deleted_at FROM meridian_profiles WHERE workspace_id = ? AND id = ?',
+        const existingRes = await db.execute({
+          sql: 'SELECT updated_at, deleted_at FROM meridian_profiles WHERE workspace_id = ? AND id = ?',
           args: [workspaceId, id],
         });
-        if (existingTombstone.rows.length > 0 && existingTombstone.rows[0].deleted_at) {
+        if (existingRes.rows.length > 0 && existingRes.rows[0].deleted_at) {
+          continue;
+        }
+        const incomingUpdatedAt = String(rawProfile.updatedAt ?? rawProfile.createdAt ?? '');
+        const incomingMs = parseIsoTimestampMs(incomingUpdatedAt);
+        const currentMs = existingRes.rows.length > 0
+          ? parseIsoTimestampMs(existingRes.rows[0].updated_at)
+          : 0;
+        if (existingRes.rows.length > 0 && currentMs > 0 && incomingMs > 0 && incomingMs < currentMs) {
           continue;
         }
 
@@ -625,6 +635,7 @@ export function createApp({
         const hashAlgorithm = passwordHash.startsWith('pbkdf2_sha256$')
           ? 'pbkdf2_sha256'
           : 'sha256_legacy';
+        const effectiveUpdatedAt = incomingMs > 0 ? incomingUpdatedAt : nowIso;
 
         await db.execute({
           sql: `INSERT INTO meridian_profiles
@@ -657,7 +668,7 @@ export function createApp({
             pinSalt,
             hashAlgorithm,
             JSON.stringify(sanitized),
-            nowIso,
+            effectiveUpdatedAt,
           ],
         });
       }
@@ -733,15 +744,77 @@ export function createApp({
     }
   });
 
-  // Public Legal & Privacy Policy endpoint for Google Play, Windows Store & Regulatory Verification
-  app.get(['/privacy-policy', '/privacy'], (_req, res) => {
+  // Admin-only full workspace termination (requires Admin password, not PIN)
+  app.post('/api/workspace/terminate', requireApiKey, strictAuthLimiter, async (req, res) => {
+    try {
+      const workspaceId = cleanWorkspaceId(req.body?.workspaceId);
+      const adminPassword = String(req.body?.adminPassword ?? '');
+
+      if (!adminPassword) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Admin password is required to terminate the database.',
+        });
+      }
+
+      const adminRes = await db.execute({
+        sql: `SELECT id, password_hash, password_salt, payload
+              FROM meridian_profiles
+              WHERE workspace_id = ? AND deleted_at IS NULL AND role = 'admin'`,
+        args: [workspaceId],
+      });
+
+      if (adminRes.rows.length > 0) {
+        let verifiedAdmin = false;
+        for (const row of adminRes.rows) {
+          const payload = safeJsonParse(row.payload);
+          const hashToCheck = String(row.password_hash || payload?.passwordHash || '');
+          const saltToUse = String(row.password_salt || payload?.passwordSalt || '');
+          if (verifyPasscodeHash(adminPassword, saltToUse, hashToCheck)) {
+            verifiedAdmin = true;
+            break;
+          }
+        }
+        if (!verifiedAdmin) {
+          return res.status(403).json({
+            ok: false,
+            error: 'Invalid Admin password. Database termination denied.',
+          });
+        }
+      }
+
+      await db.execute({
+        sql: 'DELETE FROM meridian_reminders WHERE workspace_id = ?',
+        args: [workspaceId],
+      });
+      await db.execute({
+        sql: 'DELETE FROM meridian_profiles WHERE workspace_id = ?',
+        args: [workspaceId],
+      });
+      await db.execute({
+        sql: 'DELETE FROM meridian_login_limits WHERE identifier_key LIKE ?',
+        args: [`${workspaceId}:%`],
+      });
+      await db.execute({
+        sql: 'DELETE FROM meridian_security_logs WHERE workspace_id = ?',
+        args: [workspaceId],
+      });
+
+      return res.json({ ok: true, workspaceId, terminated: true });
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: String(err?.message ?? err) });
+    }
+  });
+
+  // Public Legal, Privacy Policy & Terms and Conditions endpoint
+  app.get(['/privacy-policy', '/terms', '/privacy'], (_req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Privacy Policy — Meridian Constructions Reminder App</title>
+  <title>Privacy Policy &amp; Terms — Meridian Constructions Reminder App</title>
   <style>
     :root {
       --canvas: #F6F5F0;
@@ -839,58 +912,57 @@ export function createApp({
 <body>
   <div class="wrap">
     <header>
-      <p class="eyebrow">Meridian Constructions · Official Legal &amp; Data Protection Policy</p>
-      <h1>Privacy Policy — Meridian Constructions Reminder App</h1>
+      <p class="eyebrow">Meridian Constructions · Privacy Policy &amp; Terms and Conditions</p>
+      <h1>Privacy Policy &amp; Terms — Meridian Constructions Reminder App</h1>
     </header>
     <div class="meta">
       <span class="pill">Effective Date: December 14, 2026</span>
-      <span class="pill">Platforms: Android APK, Windows EXE &amp; Web</span>
-      <span class="pill">Security: PBKDF2-HMAC-SHA256 &amp; HTTPS</span>
+      <span class="pill">Platforms: Android, Windows &amp; Web</span>
+      <span class="pill">Data Fiduciary: Meridian Constructions</span>
     </div>
     <main>
       <section>
-        <h2>1. Information &amp; Data We Collect</h2>
+        <h2>1. Data We Collect</h2>
         <ul>
-          <li><strong>User Identity &amp; Profile Data:</strong> Full Name, Username, Mail ID or Mobile Number, and Role Permission Level (Admin, Manager Profile, or Normal User) strictly for authenticated workspace access.</li>
-          <li><strong>Task &amp; Reminder Records:</strong> Reminder Title, Optional Tender ID and Client Name (for Tender reminders), Location/Site, Category or Custom Category label, Due Dates, Multi-slot Notification Rules, and Selected Alert Tune.</li>
-          <li><strong>Security &amp; Audit Logs:</strong> Login failure counters, rate-limit lockout timestamps, idle auto-lock records, and authentication audit events for security verification.</li>
+          <li><strong>Account Profile Data:</strong> Full Name, Username, Email Address or Mobile Number, and Assigned Role (Admin, Manager, or Normal User) used solely for authorized workspace sign-in and permissions.</li>
+          <li><strong>Reminder &amp; Task Records:</strong> Reminder Title, Optional Tender ID and Client Name, Location/Site, Category, Scheduled Dates/Times, Alert Intervals, and Custom Sound selection.</li>
+          <li><strong>Access Activity Records:</strong> Sign-in timestamps and session lock records kept strictly for account safety and workspace governance.</li>
         </ul>
       </section>
       <section>
-        <h2>2. Cryptographic Credential Protection</h2>
+        <h2>2. Privacy Protection &amp; Confidential Credentials</h2>
         <ul>
-          <li><strong>Zero Plaintext Storage:</strong> Passwords and 4 to 8 digit PIN locks are never stored or displayed in plaintext on devices, in Employee lists, or in the cloud database.</li>
-          <li><strong>PBKDF2-HMAC-SHA256 Hashing:</strong> Every Password and PIN is salted with a unique 16-byte random salt and hashed using 10,000 PBKDF2-HMAC-SHA256 iterations.</li>
-          <li><strong>Brute-Force Rate Limiting &amp; Auto-Lock:</strong> Escalating login lockouts after 5 invalid attempts and automatic idle session logout (default 5 minutes) protect unauthorized access.</li>
+          <li><strong>Confidential Passwords, PINs &amp; Recovery Keys:</strong> User passwords, PIN locks, and recovery keys are kept strictly confidential and are never displayed in plaintext to other users or in public listings.</li>
+          <li><strong>Encrypted Storage &amp; Transfer:</strong> All workspace records are stored securely and transferred over encrypted connections.</li>
+          <li><strong>Zero Advertising or Third-Party Tracking:</strong> We do not collect advertising IDs, tracking cookies, or background GPS location, and we never sell or rent your data to third parties.</li>
         </ul>
       </section>
       <section>
-        <h2>3. Data Storage, Encrypted Sync &amp; Zero Tracking</h2>
+        <h2>3. Device Permissions &amp; Purpose</h2>
         <ul>
-          <li><strong>Local Offline Storage:</strong> Reminder schedules and encrypted profile records are stored on-device so offline notifications and alarms work reliably without internet.</li>
-          <li><strong>Encrypted HTTPS Sync:</strong> Workspace data synchronizes exclusively over HTTPS to Meridian Constructions' Render + Turso (libSQL) backend with strict SSRF/URL security checks.</li>
-          <li><strong>No Ad Tech or Data Selling:</strong> We do not collect advertising IDs, tracking cookies, or background GPS location, and we never sell or rent user data to third parties.</li>
+          <li><strong>Notifications &amp; Alarms:</strong> Used strictly to deliver your scheduled deadline reminders and offline pop-up alerts on time.</li>
+          <li><strong>Network Access:</strong> Used strictly to synchronize your workspace reminders and team profiles across devices.</li>
+          <li><strong>Optional File Access:</strong> Used only when you choose a custom audio tune file from your device.</li>
         </ul>
       </section>
       <section>
-        <h2>4. Device Permissions (Android APK &amp; Windows EXE)</h2>
+        <h2>4. Data Retention &amp; User Rights</h2>
         <ul>
-          <li><strong>Notifications, Exact Alarms &amp; Boot Receiver:</strong> Used strictly to trigger scheduled pop-up reminders and offline alarms on time, even after reboot or while closed.</li>
-          <li><strong>Internet Access:</strong> Used strictly for encrypted HTTPS workspace synchronization across Android, Windows, and Web.</li>
-          <li><strong>Optional File Selection:</strong> Used only when you manually select a custom notification sound file.</li>
+          <li><strong>Lifecycle &amp; Erasure:</strong> Completed standard reminders clear automatically after their due date, while recurring tax and license reminders roll forward annually. Admins and authorized users may delete individual reminders, remove employee profiles, or terminate the complete workspace database anytime.</li>
+          <li><strong>Regulatory Alignment:</strong> Operated in compliance with applicable data protection regulations including India's Digital Personal Data Protection Act, 2023 (DPDP Act).</li>
         </ul>
       </section>
       <section>
-        <h2>5. Data Retention, Deletion &amp; Legal Compliance</h2>
+        <h2>5. Terms &amp; Conditions of Use</h2>
         <ul>
-          <li><strong>Automated Retention:</strong> Completed standard reminders are automatically removed after their due date; annual statutory categories (Income Tax &amp; Software License Renewal) roll forward annually.</li>
-          <li><strong>User &amp; Admin Controls:</strong> Authorized users and Admins may update or delete reminders and remove employee profiles at any time.</li>
-          <li><strong>Statutory Alignment:</strong> Maintained in accordance with India's Digital Personal Data Protection Act, 2023 (DPDP Act), Information Technology Act security practices, and corporate audit compliance.</li>
+          <li><strong>Authorized Use:</strong> This software is provided for corporate, civil consultancy, and reminder management by Meridian Constructions and its authorized personnel.</li>
+          <li><strong>Account Security Responsibility:</strong> Users are responsible for keeping their password, PIN, and recovery credentials confidential and enabling device notification permissions for timely alerts.</li>
+          <li><strong>Administrator Governance &amp; Termination:</strong> Workspace Admins hold authority to manage team access, issue temporary credential resets, and perform complete database termination upon password confirmation.</li>
         </ul>
       </section>
     </main>
     <footer>
-      Data Fiduciary: <strong>Meridian Constructions</strong> &middot; Public Verification URL: <code>https://reminder-app-m9rt.onrender.com/privacy-policy</code>
+      Data Fiduciary: <strong>Meridian Constructions</strong> &middot; Legal &amp; Compliance Portal
     </footer>
   </div>
 </body>

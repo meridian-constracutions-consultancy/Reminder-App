@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../models/user_profile.dart';
 import '../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 
@@ -38,6 +39,21 @@ class _SecurityUsersDialogState extends State<SecurityUsersDialog> {
     _oldPwdCtrl.dispose();
     _newPwdCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _confirmTerminateDatabase(
+    BuildContext context,
+    AppController c,
+  ) async {
+    final terminated = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _TerminateDatabaseDialog(controller: c),
+    );
+
+    if (terminated == true && context.mounted) {
+      Navigator.of(context).pop();
+    }
   }
 
   @override
@@ -245,6 +261,56 @@ class _SecurityUsersDialogState extends State<SecurityUsersDialog> {
                         ],
                       ),
                     ),
+                    if (user.role == UserRole.admin) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: MeridianColors.crimsonBg,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: MeridianColors.crimsonAlert.withOpacity(0.4),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'ADMIN DANGER ZONE · TERMINATE COMPLETE DATABASE',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.9,
+                                color: MeridianColors.crimsonAlert,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'Permanently erase all reminders, employee accounts, and Admin profile, then restart fresh with Create New Account. Requires Admin Password only.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: MeridianColors.inkSecondary,
+                                height: 1.4,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: MeridianColors.crimsonAlert,
+                                foregroundColor: Colors.white,
+                              ),
+                              onPressed: () =>
+                                  _confirmTerminateDatabase(context, c),
+                              icon: const Icon(
+                                Icons.delete_forever_rounded,
+                                size: 18,
+                              ),
+                              label: const Text('Terminate Complete Database'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -252,6 +318,123 @@ class _SecurityUsersDialogState extends State<SecurityUsersDialog> {
           ],
         );
       },
+    );
+  }
+}
+
+class _TerminateDatabaseDialog extends StatefulWidget {
+  final AppController controller;
+  const _TerminateDatabaseDialog({required this.controller});
+
+  @override
+  State<_TerminateDatabaseDialog> createState() =>
+      _TerminateDatabaseDialogState();
+}
+
+class _TerminateDatabaseDialogState extends State<_TerminateDatabaseDialog> {
+  final _pwdCtrl = TextEditingController();
+  String? _errorMsg;
+  bool _obscure = true;
+  bool _working = false;
+
+  @override
+  void dispose() {
+    _pwdCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_working) return;
+    setState(() {
+      _working = true;
+      _errorMsg = null;
+    });
+    final res = await widget.controller.terminateCompleteDatabase(
+      adminPassword: _pwdCtrl.text,
+    );
+    if (!mounted) return;
+    if (!res.ok) {
+      setState(() {
+        _working = false;
+        _errorMsg = res.message;
+      });
+      return;
+    }
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Row(
+        children: [
+          Icon(
+            Icons.warning_amber_rounded,
+            color: MeridianColors.crimsonAlert,
+          ),
+          SizedBox(width: 8),
+          Expanded(child: Text('Terminate Complete Database?')),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'This permanently erases ALL reminders, employee profiles, and your Admin account. The app will reset fresh with Create New Account. Only Admin Password is accepted (PIN cannot terminate).',
+            style: TextStyle(
+              fontSize: 12.5,
+              color: MeridianColors.inkSecondary,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _pwdCtrl,
+            obscureText: _obscure,
+            onSubmitted: (_) => _submit(),
+            decoration: InputDecoration(
+              labelText: 'Enter Admin Password *',
+              hintText: 'Password only (not PIN)',
+              prefixIcon: const Icon(Icons.lock_outline_rounded),
+              suffixIcon: IconButton(
+                onPressed: () => setState(() => _obscure = !_obscure),
+                icon: Icon(
+                  _obscure
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                ),
+              ),
+            ),
+          ),
+          if (_errorMsg != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _errorMsg!,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: MeridianColors.crimsonAlert,
+              ),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _working ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton.icon(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: MeridianColors.crimsonAlert,
+            foregroundColor: Colors.white,
+          ),
+          onPressed: _working ? null : _submit,
+          icon: const Icon(Icons.delete_forever_rounded, size: 18),
+          label: const Text('Confirm Terminate'),
+        ),
+      ],
     );
   }
 }
