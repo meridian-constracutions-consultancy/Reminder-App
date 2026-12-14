@@ -295,6 +295,70 @@ class _UrgentSection extends StatelessWidget {
     required this.onViewAll,
   });
 
+  Future<void> _showDashboardCardChooser(
+    BuildContext context,
+    TenderItem item,
+  ) async {
+    final canEdit = controller.canEditItem(item);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => Dialog(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        item.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                          color: MeridianColors.inkPrimary,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(dialogCtx).pop(),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(dialogCtx).pop();
+                    onOpenTender(item);
+                  },
+                  icon: const Icon(Icons.visibility_outlined, size: 18),
+                  label: const Text('View'),
+                ),
+                if (canEdit && onEditTender != null) ...[
+                  const SizedBox(height: 10),
+                  ElevatedButton.icon(
+                    onPressed: () {
+                      Navigator.of(dialogCtx).pop();
+                      onEditTender!(item);
+                    },
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: const Text('Edit'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final items = urgentList.isNotEmpty ? urgentList : activeFallback;
@@ -337,13 +401,8 @@ class _UrgentSection extends StatelessWidget {
               child: TenderCard(
                 item: items[i],
                 canEdit: controller.canEditItem(items[i]),
-                onTap: () => onOpenTender(items[i]),
-                onOpenAction: () {
-                  onOpenTender(items[i]);
-                  if (controller.canEditItem(items[i]) && onEditTender != null) {
-                    onEditTender!(items[i]);
-                  }
-                },
+                onTap: () => _showDashboardCardChooser(context, items[i]),
+                onOpenAction: () => _showDashboardCardChooser(context, items[i]),
               ),
             ),
           ),

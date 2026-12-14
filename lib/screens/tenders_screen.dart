@@ -79,7 +79,56 @@ class TendersScreen extends StatelessWidget {
     }
   }
 
-  void _openMobileDetail(BuildContext context, TenderItem item) {
+  void _openReminderDetails(BuildContext context, TenderItem item) {
+    final isWide = MediaQuery.sizeOf(context).width >= 760;
+    if (isWide) {
+      showDialog<void>(
+        context: context,
+        builder: (dialogCtx) => Dialog(
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680, maxHeight: 780),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: IconButton(
+                      tooltip: 'Close',
+                      onPressed: () => Navigator.of(dialogCtx).pop(),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ),
+                  TenderDetailView(
+                    item: item,
+                    canEdit: controller.canEditItem(item),
+                    canDelete: controller.canDeleteTenderItem(item),
+                    canMarkComplete: controller.canMarkCompleteItem(item),
+                    onEdit: () {
+                      Navigator.of(dialogCtx).pop();
+                      onEditTender(item);
+                    },
+                    onToggleComplete: () {
+                      controller.toggleCompleted(item);
+                      Navigator.of(dialogCtx).pop();
+                    },
+                    onDelete: () async {
+                      Navigator.of(dialogCtx).pop();
+                      await _confirmDelete(context, item);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => Scaffold(
@@ -115,6 +164,97 @@ class TendersScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _showReminderActionChooser(
+    BuildContext context,
+    TenderItem item,
+  ) async {
+    final canEdit = controller.canEditItem(item);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => Dialog(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: MeridianColors.panelTint,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        item.category.icon,
+                        size: 18,
+                        color: MeridianColors.navyDeep,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                              color: MeridianColors.inkPrimary,
+                            ),
+                          ),
+                          Text(
+                            item.displayCategoryLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: MeridianColors.inkMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(dialogCtx).pop(),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(dialogCtx).pop();
+                    _openReminderDetails(context, item);
+                  },
+                  icon: const Icon(Icons.visibility_outlined, size: 18),
+                  label: const Text('View'),
+                ),
+                if (canEdit) ...[
+                  const SizedBox(height: 10),
+                  ElevatedButton.icon(
+                    onPressed: () {
+                      Navigator.of(dialogCtx).pop();
+                      onEditTender(item);
+                    },
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: const Text('Edit'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildCategoryDropdown() {
     return _CategoryDurationDropdown(controller: controller);
   }
@@ -122,7 +262,6 @@ class TendersScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = controller.filteredItems;
-    final selected = controller.selectedTender;
     final hasActiveFilter =
         controller.categoryFilter != null ||
         controller.listFilter != TenderListFilter.all ||
@@ -135,7 +274,6 @@ class TendersScreen extends StatelessWidget {
       bottom: true,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final isSplitPane = constraints.maxWidth >= 960;
           final isCompactHeader = constraints.maxWidth < 560;
           final showRemoveAll =
               controller.canClearAll && controller.visibleItems.isNotEmpty;
@@ -246,21 +384,15 @@ class TendersScreen extends StatelessWidget {
                               index: idx,
                               child: TenderCard(
                                 item: item,
-                                selected: isSplitPane && selected?.id == item.id,
+                                selected: false,
                                 canEdit: controller.canEditItem(item),
                                 onTap: () {
                                   controller.selectTender(item.id);
-                                  if (!isSplitPane) {
-                                    _openMobileDetail(context, item);
-                                  }
+                                  _showReminderActionChooser(context, item);
                                 },
                                 onOpenAction: () {
                                   controller.selectTender(item.id);
-                                  if (controller.canEditItem(item)) {
-                                    onEditTender(item);
-                                  } else if (!isSplitPane) {
-                                    _openMobileDetail(context, item);
-                                  }
+                                  _showReminderActionChooser(context, item);
                                 },
                               ),
                             ),
@@ -272,51 +404,12 @@ class TendersScreen extends StatelessWidget {
           ],
         );
 
-        if (!isSplitPane) {
-          return listColumn;
-        }
-
         return Center(
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: MeridianBreakpoints.maxContentWidth(constraints.maxWidth),
             ),
-            child: Row(
-              children: [
-                Expanded(flex: 5, child: listColumn),
-                const VerticalDivider(
-                  width: 1,
-                  color: MeridianColors.borderSubtle,
-                ),
-                Expanded(
-                  flex: 5,
-                  child: Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: selected == null
-                        ? const DraftingEmptyState(
-                            title: 'Select a Reminder',
-                            subtitle:
-                                'Click any reminder on the left to view its schedule and notification slots.',
-                          )
-                        : AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 220),
-                            child: TenderDetailView(
-                              key: ValueKey(selected.id),
-                              item: selected,
-                              canEdit: controller.canEditItem(selected),
-                              canDelete: controller.canDeleteTenderItem(selected),
-                              canMarkComplete:
-                                  controller.canMarkCompleteItem(selected),
-                              onEdit: () => onEditTender(selected),
-                              onToggleComplete: () =>
-                                  controller.toggleCompleted(selected),
-                              onDelete: () => _confirmDelete(context, selected),
-                            ),
-                          ),
-                  ),
-                ),
-              ],
-            ),
+            child: listColumn,
           ),
         );
         },

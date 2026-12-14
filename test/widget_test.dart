@@ -1611,7 +1611,8 @@ void main() {
       expect(await controller.deleteTender('maya-own'), isTrue);
       await tester.pumpAndSettle();
 
-      // Click the replacement Info & Edit button on card opens Reminder Edit modal cleanly
+      // Permanent split-pane detail view removed; clicking Info & Edit opens View/Edit chooser
+      expect(find.text('Select a Reminder'), findsNothing);
       await tester.tap(
         find
             .descendant(
@@ -1620,6 +1621,28 @@ void main() {
             )
             .first,
       );
+      await tester.pumpAndSettle();
+      expect(find.text('View'), findsOneWidget);
+      expect(find.text('Edit'), findsOneWidget);
+
+      // Choosing View shows complete Reminder Details dialog
+      await tester.tap(find.text('View'));
+      await tester.pumpAndSettle();
+      expect(find.text('ACTUAL DATE & TIME'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pumpAndSettle();
+
+      // Choosing Edit opens TenderFormSheet edit form
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(TenderCard),
+              matching: find.byIcon(Icons.edit_note_rounded),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit'));
       await tester.pumpAndSettle();
       expect(find.byType(TenderFormSheet), findsOneWidget);
       await tester.tap(find.byIcon(Icons.close_rounded).last);
