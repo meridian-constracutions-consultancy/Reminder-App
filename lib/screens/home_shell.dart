@@ -246,6 +246,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               controller: c,
               onAddTender: () => _openTenderForm(),
               onOpenTender: _openTenderInRegistry,
+              onEditTender: _openTenderForm,
               onViewAllTenders: () => setState(() => _tabId = 'all_list'),
             ),
           ),

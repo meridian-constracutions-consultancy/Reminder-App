@@ -13,6 +13,8 @@ import 'package:meridian_reminder/models/user_profile.dart';
 import 'package:meridian_reminder/services/cloud_sync_service.dart';
 import 'package:meridian_reminder/services/security_service.dart';
 import 'package:meridian_reminder/state/app_controller.dart';
+import 'package:meridian_reminder/widgets/tender_card.dart';
+import 'package:meridian_reminder/widgets/tender_form_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -1488,11 +1490,16 @@ void main() {
           rohanTask.copyWith(visibleToUserIds: [kiran.id]),
         );
 
-        // Manager creates own reminder
+        // Manager completes initial setup and creates own reminder
         await controller.authenticateWithId(
           identifier: 'maya',
           secret: '5839',
           usePin: true,
+        );
+        await controller.completeFirstTimeCredentialSetup(
+          newPassword: 'Maya@2026',
+          confirmPassword: 'Maya@2026',
+          newPin: '5928',
         );
         await controller.saveTender(
           TenderItem(
@@ -1558,6 +1565,86 @@ void main() {
       expect(find.text('Dashboard'), findsOneWidget);
       expect(find.text('Reminder ALL list'), findsOneWidget);
       expect(find.text('Calendar'), findsOneWidget);
+
+      // Normal User cannot mark complete or delete any reminder
+      expect(controller.canMarkComplete, isFalse);
+      final kiranItem = controller.visibleItems
+          .firstWhere((e) => e.id == 'rohan-own');
+      await controller.toggleCompleted(kiranItem);
+      expect(
+        controller.visibleItems
+            .firstWhere((e) => e.id == 'rohan-own')
+            .isCompleted,
+        isFalse,
+      );
+      expect(await controller.deleteTender('rohan-own'), isFalse);
+
+      // Card should NOT have the Mark completed tick/circle button, and clicking Info/Edit opens detail/edit
+      await tester.tap(find.text('Reminder ALL list'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.radio_button_unchecked_rounded), findsNothing);
+      expect(find.byIcon(Icons.check_circle_rounded), findsNothing);
+      expect(find.text('Mark Completed'), findsNothing);
+
+      // Manager: cannot mark complete, cannot delete another person's reminder, CAN delete own
+      await tester.runAsync(() async {
+        await controller.authenticateWithId(
+          identifier: 'maya',
+          secret: '5928',
+          usePin: true,
+        );
+      });
+      await tester.pumpAndSettle();
+      expect(controller.canMarkComplete, isFalse);
+      final mayaItem = controller.visibleItems
+          .firstWhere((e) => e.id == 'maya-own');
+      expect(controller.canDeleteTenderItem(mayaItem), isTrue);
+      expect(controller.canDeleteTenderItem(rohanTask), isFalse);
+      expect(await controller.deleteTender('rohan-own'), isFalse);
+      await controller.toggleCompleted(mayaItem);
+      expect(
+        controller.visibleItems
+            .firstWhere((e) => e.id == 'maya-own')
+            .isCompleted,
+        isFalse,
+      );
+      expect(await controller.deleteTender('maya-own'), isTrue);
+      await tester.pumpAndSettle();
+
+      // Click the replacement Info & Edit button on card opens Reminder Edit modal cleanly
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(TenderCard),
+              matching: find.byIcon(Icons.edit_note_rounded),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(TenderFormSheet), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pumpAndSettle();
+
+      // Boss (Admin) CAN mark complete AND delete another person's reminder
+      await tester.runAsync(() async {
+        await controller.authenticateWithId(
+          identifier: 'boss',
+          secret: '4829',
+          usePin: true,
+        );
+      });
+      await tester.pumpAndSettle();
+      expect(controller.canMarkComplete, isTrue);
+      expect(controller.canDeleteTenderItem(rohanTask), isTrue);
+      await controller.toggleCompleted(rohanTask);
+      expect(
+        controller.visibleItems
+            .firstWhere((e) => e.id == 'rohan-own')
+            .isCompleted,
+        isTrue,
+      );
+      expect(await controller.deleteTender('rohan-own'), isTrue);
+
       // Maya has Manager role sanity verified as well
       expect(maya.role, UserRole.manager);
       controller.dispose();

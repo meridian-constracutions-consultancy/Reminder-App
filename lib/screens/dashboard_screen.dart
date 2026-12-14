@@ -13,6 +13,7 @@ class DashboardScreen extends StatelessWidget {
   final AppController controller;
   final VoidCallback onAddTender;
   final void Function(TenderItem item) onOpenTender;
+  final void Function(TenderItem item)? onEditTender;
   final VoidCallback onViewAllTenders;
 
   const DashboardScreen({
@@ -20,6 +21,7 @@ class DashboardScreen extends StatelessWidget {
     required this.controller,
     required this.onAddTender,
     required this.onOpenTender,
+    this.onEditTender,
     required this.onViewAllTenders,
   });
 
@@ -156,8 +158,9 @@ class DashboardScreen extends StatelessWidget {
                       child: _UrgentSection(
                         urgentList: urgentList,
                         activeFallback: active.take(4).toList(),
+                        controller: controller,
                         onOpenTender: onOpenTender,
-                        onToggleComplete: controller.toggleCompleted,
+                        onEditTender: onEditTender,
                         onViewAll: onViewAllTenders,
                       ),
                     ),
@@ -178,8 +181,9 @@ class DashboardScreen extends StatelessWidget {
               _UrgentSection(
                 urgentList: urgentList,
                 activeFallback: active.take(4).toList(),
+                controller: controller,
                 onOpenTender: onOpenTender,
-                onToggleComplete: controller.toggleCompleted,
+                onEditTender: onEditTender,
                 onViewAll: onViewAllTenders,
               ),
               const SizedBox(height: 18),
@@ -277,15 +281,17 @@ class _KpiCard extends StatelessWidget {
 class _UrgentSection extends StatelessWidget {
   final List<TenderItem> urgentList;
   final List<TenderItem> activeFallback;
+  final AppController controller;
   final void Function(TenderItem item) onOpenTender;
-  final void Function(TenderItem item) onToggleComplete;
+  final void Function(TenderItem item)? onEditTender;
   final VoidCallback onViewAll;
 
   const _UrgentSection({
     required this.urgentList,
     required this.activeFallback,
+    required this.controller,
     required this.onOpenTender,
-    required this.onToggleComplete,
+    this.onEditTender,
     required this.onViewAll,
   });
 
@@ -330,8 +336,14 @@ class _UrgentSection extends StatelessWidget {
               index: i,
               child: TenderCard(
                 item: items[i],
+                canEdit: controller.canEditItem(items[i]),
                 onTap: () => onOpenTender(items[i]),
-                onToggleComplete: () => onToggleComplete(items[i]),
+                onOpenAction: () {
+                  onOpenTender(items[i]);
+                  if (controller.canEditItem(items[i]) && onEditTender != null) {
+                    onEditTender!(items[i]);
+                  }
+                },
               ),
             ),
           ),

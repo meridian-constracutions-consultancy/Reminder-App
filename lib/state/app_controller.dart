@@ -193,7 +193,20 @@ class AppController extends ChangeNotifier {
   }
 
   bool get canDeleteItem => _currentUser?.role.canDeleteReminder ?? false;
+  bool get canMarkComplete => _currentUser?.role.canMarkComplete ?? false;
   bool get canClearAll => _currentUser?.role.canClearAllReminders ?? false;
+
+  bool canDeleteTenderItem(TenderItem item) {
+    final user = _currentUser;
+    if (user == null) return false;
+    if (user.role == UserRole.admin) return true;
+    if (user.role == UserRole.manager) {
+      return item.createdByUserId.isNotEmpty && item.createdByUserId == user.id;
+    }
+    return false;
+  }
+
+  bool canMarkCompleteItem(TenderItem item) => canMarkComplete;
   bool get canManageUsers => _currentUser?.role.canManageUsers ?? false;
   bool get canViewEmployeeDirectory =>
       _currentUser?.role.canViewEmployeeDirectory ?? false;
@@ -1575,6 +1588,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> toggleCompleted(TenderItem item) async {
+    if (_currentUser != null && !canMarkComplete) return;
     if (item.category.isAnnualAutoRollover && !item.isCompleted) {
       await _saveSystemItem(item.rollOverToNextYear());
       return;
@@ -1594,10 +1608,11 @@ class AppController extends ChangeNotifier {
   }
 
   Future<bool> deleteTender(String id) async {
-    if (_currentUser != null && !canDeleteItem) return false;
     final idx = _allItems.indexWhere((e) => e.id == id);
     if (idx < 0) return false;
-    if (_currentUser != null && !canEditItem(_allItems[idx])) return false;
+    if (_currentUser != null && !canDeleteTenderItem(_allItems[idx])) {
+      return false;
+    }
     final now = DateTime.now();
     _allItems[idx] = _allItems[idx].copyWith(
       updatedAt: now,

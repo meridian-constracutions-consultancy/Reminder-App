@@ -285,7 +285,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 ...selectedDayItems.map(
                   (item) => _CalendarReminderDetailsCard(
                     item: item,
-                    canDelete: widget.controller.canDeleteItem,
+                    canDelete: widget.controller.canDeleteTenderItem(item),
                     onDelete: () => _confirmDelete(item),
                   ),
                 ),

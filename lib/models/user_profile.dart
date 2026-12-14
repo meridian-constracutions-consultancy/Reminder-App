@@ -17,8 +17,9 @@ enum UserRole {
       this == UserRole.admin || this == UserRole.manager;
   bool get canDeleteReminder =>
       this == UserRole.admin || this == UserRole.manager;
+  bool get canDeleteAnyReminder => this == UserRole.admin;
   bool get canClearAllReminders => this == UserRole.admin;
-  bool get canMarkComplete => true;
+  bool get canMarkComplete => this == UserRole.admin;
   bool get canManageUsers => this == UserRole.admin;
   bool get canViewEmployeeDirectory =>
       this == UserRole.admin || this == UserRole.manager;
@@ -28,11 +29,11 @@ enum UserRole {
 
   String get permissionSummary => switch (this) {
         UserRole.admin =>
-          'Full control: Create, Edit all, Delete, Remove All, Manage Custom Users & Security',
+          'Full control: Create, Edit all, Mark Complete, Delete any reminder, Manage Custom Users & Security',
         UserRole.manager =>
-          'Operations control: Create, Edit all, Delete individual reminders, Mark Complete',
+          'Operations control: Create, Edit own & user reminders, Delete only own reminders',
         UserRole.normalUser =>
-          'Standard access: Create own reminders, Edit only own reminders, Mark Complete (No Delete)',
+          'Standard access: Create & edit only own reminders (No Delete)',
       };
 
   static UserRole fromString(String value) {

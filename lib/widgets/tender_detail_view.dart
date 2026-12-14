@@ -12,6 +12,7 @@ class TenderDetailView extends StatelessWidget {
   final VoidCallback onDelete;
   final bool canEdit;
   final bool canDelete;
+  final bool canMarkComplete;
 
   const TenderDetailView({
     super.key,
@@ -21,6 +22,7 @@ class TenderDetailView extends StatelessWidget {
     required this.onDelete,
     this.canEdit = true,
     this.canDelete = true,
+    this.canMarkComplete = false,
   });
 
   @override
@@ -113,19 +115,20 @@ class TenderDetailView extends StatelessWidget {
                     icon: const Icon(Icons.edit_outlined, size: 17),
                     label: const Text('Edit Reminder'),
                   ),
-                OutlinedButton.icon(
-                  onPressed: onToggleComplete,
-                  icon: Icon(
-                    item.isCompleted
-                        ? Icons.replay_rounded
-                        : Icons.check_circle_outline_rounded,
-                    size: 17,
-                    color: MeridianColors.emeraldOk,
+                if (canMarkComplete)
+                  OutlinedButton.icon(
+                    onPressed: onToggleComplete,
+                    icon: Icon(
+                      item.isCompleted
+                          ? Icons.replay_rounded
+                          : Icons.check_circle_outline_rounded,
+                      size: 17,
+                      color: MeridianColors.emeraldOk,
+                    ),
+                    label: Text(
+                      item.isCompleted ? 'Reopen Reminder' : 'Mark Completed',
+                    ),
                   ),
-                  label: Text(
-                    item.isCompleted ? 'Reopen Reminder' : 'Mark Completed',
-                  ),
-                ),
                 if (canDelete)
                   OutlinedButton.icon(
                     onPressed: onDelete,
@@ -145,8 +148,8 @@ class TenderDetailView extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
                   !canEdit
-                      ? 'Read-only view: Normal User can only edit reminders they created.'
-                      : 'Delete disabled for Normal User profile.',
+                      ? 'Read-only view: You can view shared reminder details, while only the creator or Admin can edit and only Admin can mark complete.'
+                      : 'You can only delete reminders you created; only Boss (Admin) can delete other users\' reminders or mark complete.',
                   style: const TextStyle(
                     fontSize: 11.5,
                     color: MeridianColors.inkMuted,

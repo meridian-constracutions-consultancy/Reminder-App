@@ -8,15 +8,17 @@ import 'blueprint_graphics.dart';
 class TenderCard extends StatefulWidget {
   final TenderItem item;
   final bool selected;
+  final bool canEdit;
   final VoidCallback onTap;
-  final VoidCallback onToggleComplete;
+  final VoidCallback? onOpenAction;
 
   const TenderCard({
     super.key,
     required this.item,
     this.selected = false,
+    this.canEdit = true,
     required this.onTap,
-    required this.onToggleComplete,
+    this.onOpenAction,
   });
 
   @override
@@ -248,18 +250,26 @@ class _TenderCardState extends State<TenderCard> {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  IconButton(
-                    tooltip: item.isCompleted
-                        ? 'Mark active again'
-                        : 'Mark completed',
-                    onPressed: widget.onToggleComplete,
-                    icon: Icon(
-                      item.isCompleted
-                          ? Icons.check_circle_rounded
-                          : Icons.radio_button_unchecked_rounded,
-                      color: item.isCompleted
-                          ? MeridianColors.emeraldOk
-                          : MeridianColors.inkMuted,
+                  Container(
+                    decoration: BoxDecoration(
+                      color: MeridianColors.panelTint,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: MeridianColors.borderSubtle,
+                      ),
+                    ),
+                    child: IconButton(
+                      tooltip: widget.canEdit
+                          ? 'Open Reminder Info & Edit'
+                          : 'View Reminder Info',
+                      onPressed: widget.onOpenAction ?? widget.onTap,
+                      icon: Icon(
+                        widget.canEdit
+                            ? Icons.edit_note_rounded
+                            : Icons.info_outline_rounded,
+                        color: MeridianColors.navyDeep,
+                        size: 21,
+                      ),
                     ),
                   ),
                 ],

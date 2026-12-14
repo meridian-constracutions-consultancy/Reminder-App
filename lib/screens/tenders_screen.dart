@@ -93,7 +93,8 @@ class TendersScreen extends StatelessWidget {
               child: TenderDetailView(
                 item: item,
                 canEdit: controller.canEditItem(item),
-                canDelete: controller.canDeleteItem,
+                canDelete: controller.canDeleteTenderItem(item),
+                canMarkComplete: controller.canMarkCompleteItem(item),
                 onEdit: () {
                   Navigator.of(context).pop();
                   onEditTender(item);
@@ -246,14 +247,21 @@ class TendersScreen extends StatelessWidget {
                               child: TenderCard(
                                 item: item,
                                 selected: isSplitPane && selected?.id == item.id,
+                                canEdit: controller.canEditItem(item),
                                 onTap: () {
                                   controller.selectTender(item.id);
                                   if (!isSplitPane) {
                                     _openMobileDetail(context, item);
                                   }
                                 },
-                                onToggleComplete: () =>
-                                    controller.toggleCompleted(item),
+                                onOpenAction: () {
+                                  controller.selectTender(item.id);
+                                  if (controller.canEditItem(item)) {
+                                    onEditTender(item);
+                                  } else if (!isSplitPane) {
+                                    _openMobileDetail(context, item);
+                                  }
+                                },
                               ),
                             ),
                           );
@@ -296,7 +304,9 @@ class TendersScreen extends StatelessWidget {
                               key: ValueKey(selected.id),
                               item: selected,
                               canEdit: controller.canEditItem(selected),
-                              canDelete: controller.canDeleteItem,
+                              canDelete: controller.canDeleteTenderItem(selected),
+                              canMarkComplete:
+                                  controller.canMarkCompleteItem(selected),
                               onEdit: () => onEditTender(selected),
                               onToggleComplete: () =>
                                   controller.toggleCompleted(selected),
