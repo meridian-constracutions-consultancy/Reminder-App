@@ -125,15 +125,6 @@ export async function ensureSchema(db) {
       terminated_at TEXT,
       updated_at TEXT NOT NULL
     );
-
-    CREATE TABLE IF NOT EXISTS meridian_sent_emails (
-      workspace_id TEXT NOT NULL,
-      reminder_id TEXT NOT NULL,
-      slot_key TEXT NOT NULL,
-      recipient_email TEXT NOT NULL,
-      sent_at TEXT NOT NULL,
-      PRIMARY KEY (workspace_id, reminder_id, slot_key, recipient_email)
-    );
   `);
 
   // Safe idempotent migration for pre-existing meridian_profiles tables

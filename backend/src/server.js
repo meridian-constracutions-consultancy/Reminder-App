@@ -5,12 +5,6 @@ import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
 import { createTursoClient, ensureSchema, loadLocalEnvFile } from './db.js';
-import {
-  buildReminderEmailContent,
-  isEmailConfigured,
-  isValidEmailAddress,
-  sendMailViaEnv,
-} from './mailer.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -166,142 +160,12 @@ async function logSecurityEvent(db, { workspaceId, eventType, actor, detail }) {
   }
 }
 
-export function resolveEmailRecipients(reminder, profiles) {
-  const creatorId = String(reminder?.createdByUserId ?? '').trim();
-  const creator = profiles.find((p) => p.id === creatorId);
-  const creatorRole = creator ? String(creator.role ?? 'normalUser') : null;
-  const sharedIds = Array.isArray(reminder?.visibleToUserIds)
-    ? new Set(reminder.visibleToUserIds.map((v) => String(v)))
-    : new Set();
-
-  const seenEmails = new Set();
-  const recipients = [];
-  for (const profile of profiles) {
-    if (profile.isActive === false) continue;
-    const email = String(profile.contact ?? '').trim();
-    if (!isValidEmailAddress(email)) continue;
-    const role = String(profile.role ?? 'normalUser');
-    const allowed =
-      role === 'admin' ||
-      (creatorId && profile.id === creatorId) ||
-      sharedIds.has(profile.id) ||
-      (role === 'manager' && creatorRole === 'normalUser');
-    if (!allowed) continue;
-    const lowerEmail = email.toLowerCase();
-    if (seenEmails.has(lowerEmail)) continue;
-    seenEmails.add(lowerEmail);
-    recipients.push({
-      email,
-      name: String(profile.name ?? profile.username ?? 'Team Member'),
-    });
-  }
-  return recipients;
-}
-
-export async function runDueEmailReminders(
-  db,
-  { nowMs = Date.now(), sendEmailFn = null, env = process.env } = {},
-) {
-  if (!sendEmailFn && !isEmailConfigured(env)) {
-    return { ok: true, skipped: true, sentCount: 0 };
-  }
-
-  const sender = sendEmailFn ?? ((msg) => sendMailViaEnv(msg, env));
-  const lookbackMs = 12 * 60 * 60 * 1000;
-  const lookaheadMs = 60 * 1000;
-
-  const [remRes, profRes] = await Promise.all([
-    db.execute(
-      'SELECT workspace_id, id, payload FROM meridian_reminders WHERE deleted_at IS NULL',
-    ),
-    db.execute(
-      'SELECT workspace_id, payload FROM meridian_profiles WHERE deleted_at IS NULL AND is_active = 1',
-    ),
-  ]);
-
-  const profilesByWs = new Map();
-  for (const row of profRes.rows) {
-    const ws = String(row.workspace_id ?? '');
-    const p = safeJsonParse(row.payload);
-    if (!p) continue;
-    if (!profilesByWs.has(ws)) profilesByWs.set(ws, []);
-    profilesByWs.get(ws).push(p);
-  }
-
-  let sentCount = 0;
-  for (const row of remRes.rows) {
-    const ws = String(row.workspace_id ?? '');
-    const reminder = safeJsonParse(row.payload);
-    if (!reminder || reminder.deletedAt || reminder.status === 'completed') {
-      continue;
-    }
-
-    const profiles = profilesByWs.get(ws) ?? [];
-    const recipients = resolveEmailRecipients(reminder, profiles);
-    if (recipients.length === 0) continue;
-
-    const slots = Array.isArray(reminder.reminders) ? reminder.reminders : [];
-    for (const slot of slots) {
-      if (!slot || !slot.fireAt) continue;
-      const fireMs = Date.parse(String(slot.fireAt));
-      if (Number.isNaN(fireMs)) continue;
-      if (fireMs > nowMs + lookaheadMs || fireMs < nowMs - lookbackMs) {
-        continue;
-      }
-
-      const slotKey = `${String(slot.id ?? '')}@${String(slot.fireAt)}`;
-      for (const recipient of recipients) {
-        const already = await db.execute({
-          sql: `SELECT 1 FROM meridian_sent_emails
-                WHERE workspace_id = ? AND reminder_id = ? AND slot_key = ? AND recipient_email = ?
-                LIMIT 1`,
-          args: [ws, String(row.id), slotKey, recipient.email.toLowerCase()],
-        });
-        if (already.rows.length > 0) continue;
-
-        const mail = buildReminderEmailContent({
-          recipientName: recipient.name,
-          reminder,
-          slot,
-        });
-        try {
-          const delivery = await sender({
-            to: recipient.email,
-            ...mail,
-          });
-          if (delivery?.ok) {
-            await db.execute({
-              sql: `INSERT OR IGNORE INTO meridian_sent_emails
-                      (workspace_id, reminder_id, slot_key, recipient_email, sent_at)
-                    VALUES (?, ?, ?, ?, ?)`,
-              args: [
-                ws,
-                String(row.id),
-                slotKey,
-                recipient.email.toLowerCase(),
-                new Date(nowMs).toISOString(),
-              ],
-            });
-            sentCount++;
-          }
-        } catch {
-          // Skip transient mail failure so other recipients/slots continue
-        }
-      }
-    }
-  }
-
-  return { ok: true, skipped: false, sentCount };
-}
-
 export function createApp({
   db = createTursoClient(),
   apiKey = process.env.MERIDIAN_API_KEY ?? '',
   allowedOrigins = process.env.ALLOWED_ORIGINS ?? '*',
   apiRateLimitMax = Number(process.env.API_RATE_LIMIT_MAX ?? 120),
   authRateLimitMax = Number(process.env.AUTH_RATE_LIMIT_MAX ?? 15),
-  sendEmailFn = null,
-  emailEnv = process.env,
 } = {}) {
   const app = express();
   const configuredApiKey = String(apiKey).trim();
@@ -383,24 +247,14 @@ export function createApp({
     });
   });
 
-  let lastEmailSweepAt = 0;
-
   app.get('/health', async (_req, res) => {
     try {
       await db.execute('SELECT 1 AS alive');
-      const nowMs = Date.now();
-      if (nowMs - lastEmailSweepAt >= 30_000) {
-        lastEmailSweepAt = nowMs;
-        runDueEmailReminders(db, { nowMs, sendEmailFn, env: emailEnv }).catch(
-          () => {},
-        );
-      }
       res.json({
         ok: true,
         service: 'meridian-reminder-backend',
         database: 'turso-libsql',
         connected: true,
-        emailConfigured: Boolean(sendEmailFn) || isEmailConfigured(emailEnv),
         timestamp: new Date().toISOString(),
       });
     } catch (err) {
@@ -422,58 +276,10 @@ export function createApp({
         ok: true,
         tursoConfigured: Boolean((process.env.TURSO_DATABASE_URL ?? '').trim()),
         requiresApiKey: configuredApiKey.length > 0,
-        emailConfigured: Boolean(sendEmailFn) || isEmailConfigured(emailEnv),
         database: 'turso-libsql',
       });
     } catch (err) {
       res.status(503).json({ ok: false, error: String(err?.message ?? err) });
-    }
-  });
-
-  // Scheduled cron trigger for dispatching due reminder emails
-  app.all('/api/cron/check-reminders', async (_req, res) => {
-    try {
-      const summary = await runDueEmailReminders(db, {
-        sendEmailFn,
-        env: emailEnv,
-      });
-      res.json({
-        ...summary,
-        checkedAt: new Date().toISOString(),
-      });
-    } catch (err) {
-      res.status(500).json({ ok: false, error: String(err?.message ?? err) });
-    }
-  });
-
-  // Admin/testing endpoint to verify email delivery configuration
-  app.post('/api/email/test', requireApiKey, async (req, res) => {
-    try {
-      const to = String(req.body?.to ?? '').trim();
-      if (!isValidEmailAddress(to)) {
-        return res.status(400).json({ ok: false, error: 'Enter a valid email address.' });
-      }
-      const mail = buildReminderEmailContent({
-        recipientName: String(req.body?.name ?? 'Admin'),
-        reminder: {
-          title: 'Test Email Reminder — Meridian Constructions',
-          category: 'Site Reminder',
-          dueDateTime: new Date().toISOString(),
-          location: 'Meridian Workspace',
-        },
-        slot: {
-          label: 'Email Verification Alert',
-          fireAt: new Date().toISOString(),
-        },
-      });
-      const sender = sendEmailFn ?? ((msg) => sendMailViaEnv(msg, emailEnv));
-      const delivery = await sender({ to, ...mail });
-      if (!delivery?.ok) {
-        return res.status(400).json({ ok: false, error: delivery?.error ?? 'Email send failed.' });
-      }
-      return res.json({ ok: true, messageId: delivery.messageId });
-    } catch (err) {
-      return res.status(500).json({ ok: false, error: String(err?.message ?? err) });
     }
   });
 
@@ -1083,10 +889,6 @@ export function createApp({
         sql: 'DELETE FROM meridian_security_logs WHERE workspace_id = ?',
         args: [workspaceId],
       });
-      await db.execute({
-        sql: 'DELETE FROM meridian_sent_emails WHERE workspace_id = ?',
-        args: [workspaceId],
-      });
 
       const epochId = crypto.randomUUID();
       const terminatedAt = new Date().toISOString();
@@ -1304,13 +1106,9 @@ if (isDirectEntry) {
       const app = createApp({ db });
       app.listen(port, () => {
         console.log(
-          `Meridian Constructions Reminder Backend listening on port ${port} (Turso/libSQL + PBKDF2 + Rate Limiting + Email Scheduler)`,
+          `Meridian Constructions Reminder Backend listening on port ${port} (Turso/libSQL + PBKDF2 + Rate Limiting)`,
         );
       });
-      runDueEmailReminders(db).catch(() => {});
-      setInterval(() => {
-        runDueEmailReminders(db).catch(() => {});
-      }, 60_000).unref();
     })
     .catch((err) => {
       console.error('Failed to initialize Turso database schema:', err);

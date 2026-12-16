@@ -6,10 +6,10 @@ import test from 'node:test';
 import { createTursoClient, ensureSchema, loadLocalEnvFile } from '../src/db.js';
 import { createApp, hashPasscodePbkdf2 } from '../src/server.js';
 
-async function startTestServer(apiKey = 'test-meridian-secret', extraOptions = {}) {
+async function startTestServer(apiKey = 'test-meridian-secret') {
   const db = createTursoClient({ url: ':memory:' });
   await ensureSchema(db);
-  const app = createApp({ db, apiKey, ...extraOptions });
+  const app = createApp({ db, apiKey });
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s));
   });
@@ -417,117 +417,5 @@ test('loadLocalEnvFile populates missing env keys without overwriting set values
     delete process.env.MERIDIAN_TEST_URL;
     delete process.env.MERIDIAN_TEST_EXISTING;
     fs.rmSync(tmpFile, { force: true });
-  }
-});
-
-test('cron/check-reminders dispatches due reminder emails respecting role visibility without duplicates', async () => {
-  const sent = [];
-  const { baseUrl, cleanup } = await startTestServer('', {
-    sendEmailFn: async (msg) => {
-      sent.push(msg);
-      return { ok: true, messageId: `mock-${sent.length}` };
-    },
-  });
-  try {
-    await fetch(`${baseUrl}/api/profiles/sync`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        workspaceId: 'meridian-constructions',
-        profiles: [
-          {
-            id: 'admin-1',
-            name: 'Boss Admin',
-            username: 'Boss',
-            contact: 'boss@meridian.in',
-            role: 'admin',
-            isActive: true,
-          },
-          {
-            id: 'mgr-1',
-            name: 'Maya Manager',
-            username: 'Maya',
-            contact: 'maya@meridian.in',
-            role: 'manager',
-            isActive: true,
-          },
-          {
-            id: 'usr-1',
-            name: 'Kiran User',
-            username: 'Kiran',
-            contact: 'kiran@meridian.in',
-            role: 'normalUser',
-            isActive: true,
-          },
-          {
-            id: 'usr-no-mail',
-            name: 'No Mail User',
-            username: 'NoMail',
-            contact: '9876543210',
-            role: 'normalUser',
-            isActive: true,
-          },
-        ],
-      }),
-    });
-
-    const dueNowIso = new Date().toISOString();
-    await fetch(`${baseUrl}/api/reminders/sync`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        workspaceId: 'meridian-constructions',
-        items: [
-          {
-            id: 'rem-admin-shared-kiran',
-            title: 'Site Tender Submission',
-            category: 'tenderReminder',
-            status: 'active',
-            dueDateTime: dueNowIso,
-            createdByUserId: 'admin-1',
-            visibleToUserIds: ['usr-1'],
-            reminders: [
-              {
-                id: 'slot-1',
-                fireAt: dueNowIso,
-                label: 'Due Now',
-              },
-            ],
-            updatedAt: dueNowIso,
-          },
-          {
-            id: 'rem-completed-skip',
-            title: 'Already Completed',
-            category: 'siteReminder',
-            status: 'completed',
-            dueDateTime: dueNowIso,
-            createdByUserId: 'admin-1',
-            reminders: [
-              {
-                id: 'slot-2',
-                fireAt: dueNowIso,
-                label: 'Due Now',
-              },
-            ],
-            updatedAt: dueNowIso,
-          },
-        ],
-      }),
-    });
-
-    const res1 = await fetch(`${baseUrl}/api/cron/check-reminders`);
-    assert.equal(res1.status, 200);
-    const json1 = await res1.json();
-    assert.equal(json1.sentCount, 2);
-    const recipientEmails = sent.map((m) => m.to).sort();
-    assert.deepEqual(recipientEmails, ['boss@meridian.in', 'kiran@meridian.in']);
-    assert.ok(sent[0].subject.includes('Site Tender Submission'));
-
-    // Second run must NOT send duplicate emails for the same slot
-    const res2 = await fetch(`${baseUrl}/api/cron/check-reminders`);
-    const json2 = await res2.json();
-    assert.equal(json2.sentCount, 0);
-  } finally {
-    await cleanup();
   }
 });

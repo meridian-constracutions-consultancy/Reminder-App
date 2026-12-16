@@ -15,7 +15,6 @@
   "dependencies": {
     "@libsql/client": "^0.14.0",
     "cors": "^2.8.5",
-    "express": "^4.21.2",
-    "nodemailer": "^10.6.7"
+    "express": "^4.21.2"
   }
 }
